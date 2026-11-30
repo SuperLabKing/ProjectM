@@ -25,7 +25,7 @@ const LEGACY_PLAN = /<span class="pm-time pm-time--plan">(?:<span[^>]*>[^<]*<\/s
 const TASK_LINE = /^\s*(?:[-*+]|\d+\.)\s+\[(?: |x|X)\]/;
 
 // Segment start (or completion time), accumulated milliseconds, original start, optional automatic parent state.
-const TASK_CLOCK = /[ \t]*%%dotpm-clock:(\d+),(\d+)(?:,(\d+)(?:,auto-(cancel|hold))?)?%%/;
+const TASK_CLOCK = /[ \t]*%%dotpm-clock:(\d+),(\d+)(?:,(\d+)(?:,auto-(start|done|cancel|hold))?)?%%/;
 
 function taskTimestamp(now) {
   const date = new Date(now);
@@ -374,7 +374,7 @@ class InlineTaskState {
     } else if (pauseTodoClock && startedAt) {
       text = text.trimEnd() + " %%dotpm-clock:0," + elapsed + "," + startedAt + "%% ";
     } else if (keepCompletedClock && startedAt && savedClock) {
-      text = text.trimEnd() + savedClock[0].replace(/,auto-(?:cancel|hold)%%$/, "%%") + " ";
+      text = text.trimEnd() + savedClock[0].replace(/,auto-(?:start|done|cancel|hold)%%$/, "%%") + " ";
     }
     return text;
   }
@@ -437,14 +437,14 @@ class InlineTaskState {
     const { next, allTodo } = aggregateChildrenState(children);
     const { current, startedAt, automaticState } = task;
     const clock = TASK_CLOCK.exec(line.text);
-    const automatic = next === "cancel" || next === "hold" ? next : "";
+    const automatic = next === "todo" ? "" : next;
     if (next === current) {
       if (allTodo && clock) return line.text.replace(TASK_CLOCK, "").trimEnd();
       if (!restore || automatic === automaticState) return null;
       // Release the manual override without rewriting its timestamp or elapsed time.
       if (!clock) return line.text.trimEnd() + " %%dotpm-clock:0,0,0,auto-" + automatic + "%% ";
       const suffix = (clock[3] === undefined ? ",0" : "") + ",auto-" + automatic + "%%";
-      return line.text.replace(TASK_CLOCK, clock[0].replace(/%%$/, suffix));
+      return line.text.replace(TASK_CLOCK, clock[0].replace(/(?:,auto-(?:start|done|cancel|hold))?%%$/, suffix));
     }
     let original = startedAt;
     if (!original && (restore || current !== "todo")) {
@@ -1704,6 +1704,7 @@ class EditingEnhancements {
 
   stop() {
     if (this.observer) this.observer.disconnect();
+    this.observer = null;
     document.removeEventListener("input", this.onInput, true);
     document.removeEventListener("focusin", this.onFocus, true);
     clearTimeout(this.timer);
@@ -2146,12 +2147,17 @@ class EditingEnhancements {
     });
   }
 
-  mountLive2(sec, ta) {
+  mountLive2(sec, ta, ready = false) {
     this.live2Bindings ||= new Map();
     const existing = this.live2Bindings.get(sec);
     if (existing?.ta === ta) return;
     if (existing) this.teardownLive2(sec);
     if (this.failedLive2Sources?.has(ta)) return;
+    const panel = sec.closest(".pm-task-detail");
+    if (panel && !ready) {
+      if (!panel.hidden) this.queuePanelLive2(sec, ta, panel);
+      return;
+    }
 
     const binding = new EmbeddedEditorBinding(this, sec, ta);
     this.live2Bindings.set(sec, binding);
@@ -2164,6 +2170,39 @@ class EditingEnhancements {
       console.error("[dotpm-live-desc] Live Preview could not be mounted", error);
       new Notice("Live Preview 初始化失败，此任务已恢复 dotpm 原编辑器。");
     }
+  }
+
+  queuePanelLive2(sec, ta, panel) {
+    const win = panel.ownerDocument.defaultView;
+    if (!win) return;
+    this.pendingPanelLive2 ||= new WeakSet();
+    if (this.pendingPanelLive2.has(ta)) return;
+    this.pendingPanelLive2.add(ta);
+    sec.setAttribute("aria-busy", "true");
+    const stillOpen = () => ta.isConnected && !panel.hidden && sec.querySelector(TEXTAREA_SEL) === ta;
+    const finish = () => {
+      if (!this.pendingPanelLive2.delete(ta)) return;
+      if (!stillOpen()) return;
+      sec.removeAttribute("aria-busy");
+      if (this.observer && this.settings.enabled && this.settings.mode === "live2") this.mountLive2(sec, ta, true);
+      else this.restoreDotpmDescriptionPreview(sec, ta);
+    };
+    win.requestAnimationFrame(() => {
+      if (!stillOpen()) { finish(); return; }
+      const transition = panel.getAnimations().find(animation => animation.transitionProperty === "flex-basis");
+      if (!transition) {
+        win.setTimeout(finish, 0);
+        return;
+      }
+      const duration = Number(transition.effect?.getComputedTiming().endTime ?? 0);
+      const timeout = win.setTimeout(finish, duration + 50);
+      const settled = () => {
+        if (!this.pendingPanelLive2.has(ta)) return;
+        win.clearTimeout(timeout);
+        win.setTimeout(finish, 0);
+      };
+      void transition.finished.then(settled, settled);
+    });
   }
 
   teardownLive2(sec) {

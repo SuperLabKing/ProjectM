@@ -48,6 +48,48 @@ describe('work history', () => {
     ])
   })
 
+  it.each([
+    ['start', '开始'],
+    ['done', '完成'],
+    ['hold', '搁置'],
+    ['cancel', '取消']
+  ])('skips a parent marked auto-%s and puts its title after the child source', (automatic, stamp) => {
+    const child = '    - [x] Child 开始 @ 2026-11-23 15:00 完成 @ 2026-11-24 09:30'
+    const markdown = [
+      '---', 'title: Review', '---',
+      `- [x] Parent %%dotpm-clock:0,0,0,auto-${automatic}%% ${stamp} @ 2026-11-24 09:30`,
+      '  - Checklist notes',
+      child
+    ].join('\r\n')
+    const note = { path: 'Review.md', taskId: 'review' }
+    const entries = timelineNoteChecklist(markdown)
+    expect(entries[0]).toMatchObject({ automatic: true, hasChildren: true })
+    expect(checklistHistoryEvents(entries, source, note)).toMatchObject([
+      { title: 'Child', day: '2026-11-24', firstStart: { day: '2026-11-23', time: '15:00' },
+        target: { ...note, line: 5, text: child }, source: [...source, { level: 'parent-checklist', title: 'Parent' }] }
+    ])
+  })
+
+  it('keeps manual and unmarked parents and shows the nearest parent even without a recorded date', () => {
+    const markdown = [
+      '- [x] Manual hold %%dotpm-clock:0,0,0,auto-hold,manual%% 搁置 @ 2026-11-24 11:30',
+      '  - [ ] Pending intermediate',
+      '    > A note inside the checkbox',
+      '    - [x] Completed child 完成 @ 2026-11-24 11:00',
+      '- [x] Manual cancel 取消 @ 2026-11-24 12:00',
+      '  - [ ] Waiting for review',
+      '- [x] Legacy parent 完成 @ 2026-11-24 10:00',
+      '  - [x] Legacy child 完成 @ 2026-11-24 10:00',
+      '- [x] Former parent %%dotpm-clock:0,0,0,auto-done%% 完成 @ 2026-11-24 10:30'
+    ].join('\n')
+    const events = checklistHistoryEvents(timelineNoteChecklist(markdown), source)
+    expect(events.map(event => event.title)).toEqual([
+      'Manual hold', 'Completed child', 'Manual cancel', 'Legacy parent', 'Legacy child', 'Former parent'
+    ])
+    expect(events[1].source.at(-1)).toEqual({ level: 'parent-checklist', title: 'Pending intermediate' })
+    expect(events[3].source).toEqual(source)
+  })
+
   it('moves a checkbox between its first start and current terminal state', () => {
     const start = new Date(2026, 10, 22, 16, 20).getTime()
     const states = [

@@ -9,6 +9,7 @@
   "workHistory.emptyActual": "No actual records in this period",
   "workHistory.subproject": "Subproject",
   "workHistory.subtask": "Subtask",
+  "workHistory.parentChecklist": "Parent checkbox",
   "workHistory.openChecklist": "Open checklist in note",
   "workHistory.checklistDetails": "Preview checklist details",
   "workHistory.resizeDetails": "Resize review details pane",

@@ -58,7 +58,8 @@ const sourceIcons = {
   project: { icon: 'layers', label: 'common.project' },
   subproject: { icon: 'git-branch', label: 'workHistory.subproject' },
   task: { icon: 'clipboard-list', label: 'common.task' },
-  subtask: { icon: 'list-checks', label: 'workHistory.subtask' }
+  subtask: { icon: 'list-checks', label: 'workHistory.subtask' },
+  'parent-checklist': { icon: 'list-todo', label: 'workHistory.parentChecklist' }
 } as const
 
 function weekStart(date: Temporal.PlainDate): Temporal.PlainDate {

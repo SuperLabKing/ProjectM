@@ -207,6 +207,19 @@ textarea.dotpm-live-hidden-source{display:none !important;}
 /* Keep dotpm's textarea and preview in place for its original save and fallback. */
 .dotpm-live-native-mounted .pm-modal-description,
 .dotpm-live-native-mounted .pm-modal-desc-preview{display:none !important;}
+.pm-task-detail .pm-modal-desc-section[aria-busy="true"] > :is(.pm-modal-description, .pm-modal-desc-preview) {
+  display: none;
+}
+.pm-task-detail .pm-modal-desc-section[aria-busy="true"]::after {
+  content: "";
+  display: block;
+  min-block-size: 180px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background:
+    linear-gradient(var(--background-modifier-border), var(--background-modifier-border)) 14px 18px / 40% 6px no-repeat,
+    linear-gradient(var(--background-modifier-border), var(--background-modifier-border)) 14px 36px / 28% 6px no-repeat;
+}
 .dotpm-live-native{
   min-height:180px;
   font-family:var(--font-text);

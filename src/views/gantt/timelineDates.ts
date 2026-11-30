@@ -9,10 +9,14 @@ export interface TimelineDates {
 }
 
 const checklist = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ /xXcC~-])\]\s*(.*)$/
+const linePrefix = /^((?:[ \t]*>[ \t]?)*)([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)?/
 const timestamp = '(\\d{4}-\\d{2}-\\d{2}(?:[ T]\\d{2}:\\d{2})?)'
 const stateDate = new RegExp('(开始|进行|完成|搁置|取消)\\s*@\\s*' + timestamp, 'g')
 const recordedStart = new RegExp('data-pm-start="' + timestamp + '"|始于\\s*@\\s*' + timestamp, 'g')
-const clockStart = /%%dotpm-clock:\d+,\d+,(\d+)(?:,auto-(?:start|done|cancel|hold)(?:,manual)?)?%%/
+const taskClock = /%%dotpm-clock:\d+,\d+,(\d+)(?:,auto-(start|done|cancel|hold)(,manual)?)?%%/
+const automaticMarks: Record<string, TimelineChecklistEntry['mark']> = {
+  start: 'active', done: 'done', cancel: 'cancelled', hold: 'held'
+}
 const stateMarks = {
   开始: 'active',
   进行: 'active',
@@ -38,14 +42,18 @@ export interface TimelineChecklistEntry {
   actual: TimelineDates
   details?: string
   detailLines?: number[]
+  parentTitle?: string
+  hasChildren?: boolean
+  automatic?: boolean
 }
 
+const columns = (text: string) => [...text].reduce((width, char) => char === '\t' ? width + 4 - width % 4 : width + 1, 0)
+
 function readChecklistDetails(lines: string[], line: number): { details: string; detailLines: number[] } | undefined {
-  const [, quotes, prefix] = /^((?:[ \t]*>[ \t]?)*)([ \t]*(?:[-*+]|\d+[.)])[ \t]+)/.exec(lines[line]) ?? []
+  const [, quotes, whitespace, prefix] = linePrefix.exec(lines[line]) ?? []
   if (!prefix) return undefined
   const quoteDepth = quotes.replace(/[^>]/g, '').length
-  const columns = (text: string) => [...text].reduce((width, char) => char === '\t' ? width + 4 - width % 4 : width + 1, 0)
-  const required = columns(prefix)
+  const required = columns(whitespace + prefix)
   const details: string[] = []
   const detailLines: number[] = []
   let childIndent: number | undefined
@@ -99,6 +107,7 @@ function meaningfulDetails(lines: string[], sourceLines: number[]): { details: s
 export function timelineChecklist(description: string): TimelineChecklistEntry[] {
   const entries: TimelineChecklistEntry[] = []
   const lines = description.split(/\r?\n/)
+  const parents: { title: string; quoteDepth: number; contentIndent: number; entry?: TimelineChecklistEntry }[] = []
   let fence: string | undefined
   for (const [line, source] of lines.entries()) {
     const delimiter = /^\s*(?:>\s*)*(`{3,}|~{3,})(.*)$/.exec(source)
@@ -111,6 +120,19 @@ export function timelineChecklist(description: string): TimelineChecklistEntry[]
         fence = undefined
       }
       continue
+    }
+    if (!source.trim()) continue
+    const [, quotes, whitespace, prefix] = linePrefix.exec(source)!
+    const quoteDepth = quotes.replace(/[^>]/g, '').length
+    const indent = columns(whitespace)
+    while (parents.length) {
+      const parent = parents.at(-1)!
+      if (parent.quoteDepth < quoteDepth) {
+        const outerIndent = columns(quotes.match(/^[ \t]*/)?.[0] ?? '')
+        if (parent.quoteDepth || outerIndent >= parent.contentIndent) break
+      }
+      if (parent.quoteDepth === quoteDepth && indent >= parent.contentIndent) break
+      parents.pop()
     }
     const task = checklist.exec(source)
     if (!task) continue
@@ -137,8 +159,9 @@ export function timelineChecklist(description: string): TimelineChecklistEntry[]
             : marker === '-'
               ? 'held'
               : 'todo')
+    const savedClock = taskClock.exec(source)
     const start = [
-      clockDate(source),
+      clockDate(savedClock?.[1]),
       ...history.filter(({ label }) => label === '开始' || label === '进行').map(({ date }) => date),
       ...[...body.matchAll(recordedStart)].flatMap((match) => {
         const date = agendaDate(match[1] ?? match[2])
@@ -163,10 +186,19 @@ export function timelineChecklist(description: string): TimelineChecklistEntry[]
     }
     const stateAt = plain.search(stateDate)
     const title = schedule?.title ?? (stateAt < 0 ? plain : plain.slice(0, stateAt)).replace(/[\s*_~]+$/, '').trim()
-    if (title && (schedule || actual.start || actual.end)) {
+    if (!title) continue
+    const enclosing = parents.at(-1)
+    const parent = enclosing?.quoteDepth === quoteDepth ? enclosing : undefined
+    if (parent?.entry) parent.entry.hasChildren = true
+    let entry: TimelineChecklistEntry | undefined
+    if (schedule || actual.start || actual.end) {
       const details = actual.end || actual.ongoing ? readChecklistDetails(lines, line) : undefined
-      entries.push({ line, title, mark, plan: { start: schedule?.start, end: schedule?.due }, actual, ...details })
+      entry = { line, title, mark, plan: { start: schedule?.start, end: schedule?.due }, actual, ...details }
+      if (parent) entry.parentTitle = parent.title
+      if (savedClock?.[2] && !savedClock[3] && automaticMarks[savedClock[2]] === mark) entry.automatic = true
+      entries.push(entry)
     }
+    if (prefix) parents.push({ title, quoteDepth, contentIndent: columns(whitespace + prefix), entry })
   }
   return entries
 }
@@ -185,8 +217,8 @@ export function timelineNoteChecklist(markdown: string): (TimelineChecklistEntry
   }))
 }
 
-function clockDate(line: string): AgendaDate | undefined {
-  const epoch = Number(clockStart.exec(line)?.[1])
+function clockDate(timestamp: string | undefined): AgendaDate | undefined {
+  const epoch = Number(timestamp)
   if (!Number.isSafeInteger(epoch) || epoch <= 0 || epoch > 253_402_300_799_999) return undefined
   return agendaDate(
     Temporal.Instant.fromEpochMilliseconds(epoch)

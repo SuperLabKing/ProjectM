@@ -9,7 +9,7 @@ export const workHistoryKinds = {
   cancellation: { label: 'projectTimeline.cancelled', icon: 'x' }
 } as const satisfies Record<WorkHistoryStatus, { label: string; icon: string }>
 
-export type HistoryLevel = 'project' | 'subproject' | 'task' | 'subtask'
+export type HistoryLevel = 'project' | 'subproject' | 'task' | 'subtask' | 'parent-checklist'
 
 export interface HistorySource {
   title: string
@@ -42,13 +42,17 @@ export function checklistHistoryEvents(
 ): HistoryEvent[] {
   const records: HistoryEvent[] = []
   for (const check of checklist) {
+    if (check.hasChildren && check.automatic) continue
     const { start, end, ongoing, event } = check.actual
     const date = ongoing ? start : end
     const kind = ongoing ? 'start' : event
     if (!date || !kind) continue
     const target = note && check.text !== undefined ? { ...note, line: check.line, text: check.text } : undefined
     const details = check.details ? { markdown: check.details, sourcePath, sourceLines: target && check.detailLines } : undefined
-    records.push({ ...date, kind, firstStart: ongoing ? undefined : start, title: check.title, source, target, details })
+    const path: readonly HistorySource[] = check.parentTitle
+      ? [...source, { title: check.parentTitle, level: 'parent-checklist' }]
+      : source
+    records.push({ ...date, kind, firstStart: ongoing ? undefined : start, title: check.title, source: path, target, details })
   }
   return records
 }

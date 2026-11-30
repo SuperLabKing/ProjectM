@@ -117,7 +117,7 @@ interface ProjectViewState {
   [key: string]: unknown
 }
 
-const MODES: ViewMode[] = ['table', 'gantt', 'timeline', 'kanban']
+const MODES: readonly ViewMode[] = ['table', 'timeline', 'gantt', 'kanban']
 const PROJECT_TREE_WIDTH = { min: 152, initial: 210, max: 520 }
 const PROJECT_TREE_WIDTH_KEY = 'projectmaster-project-tree-width'
 const PROJECT_TREE_ROOT_EXPANDED = 'projectmaster-project-tree-root-expanded'
@@ -591,8 +591,10 @@ export class ProjectView extends ItemView {
     this.header?.destroy()
     this.projectTreeToggle = null
     const header = new ViewHeader(this.headerMountEl)
+    header.el.addClass('pm-vh--project-modes')
     this.header = header
     this.renderContextSlot(header.context, scope, primary)
+    this.renderModeSwitcher(header.context)
     this.renderViewSlot(header.view)
     this.renderQuerySlot(header.query)
     this.renderOptionsSlot(header.options, scope)
@@ -710,13 +712,7 @@ export class ProjectView extends ItemView {
     const common = {
       onSwitch: (anchor: HTMLElement) => this.openSwitcher(anchor, scope, primary),
       switchLabel: t('header.switchProject'),
-      foldLabel: t('header.parentProjects'),
-      mode: {
-        icon: MODE_ICONS[this.currentView],
-        label: modeLabel(this.currentView),
-        tooltip: t('header.viewMode', { mode: modeLabel(this.currentView) }),
-        onOpen: (anchor: HTMLElement) => this.showModeMenu(anchor, scope, primary)
-      }
+      foldLabel: t('header.parentProjects')
     }
     new IconButton(parent)
       .setIcon('arrow-left')
@@ -732,6 +728,12 @@ export class ProjectView extends ItemView {
       })
     this.projectTreeToggle = treeToggle.el
     this.syncProjectTree()
+    if (!scope.isMulti && !Platform.isPhone) {
+      new IconButton(parent)
+        .setIcon('file-text')
+        .setTooltip(t('views.overview'))
+        .onClick(safeAsync(() => this.plugin.router.openProjectOverview(primary.filePath, this.leaf)))
+    }
     if (kind === 'project' || kind === 'subtree') {
       renderBreadcrumb(parent, {
         ...common,
@@ -759,31 +761,38 @@ export class ProjectView extends ItemView {
     })
   }
 
-  private showModeMenu(anchor: HTMLElement, scope: ProjectScope, primary: Project): void {
-    const menu = new Menu()
-    this.addModeItems(menu, scope, primary)
-    showMenuBelow(menu, anchor)
-  }
-
-  /** The three modes with the current one checked, then the project's overview when there is one project. */
-  private addModeItems(menu: PlatformMenu, scope: ProjectScope, primary: Project): void {
-    for (const mode of MODES) {
-      menu.addItem((item) =>
-        item
-          .setTitle(modeLabel(mode))
-          .setIcon(MODE_ICONS[mode])
-          .setChecked(mode === this.currentView)
-          .onClick(() => this.switchMode(mode))
-      )
+  private renderModeSwitcher(context: HTMLElement): void {
+    const strip = context.ownerDocument.createElement('div')
+    strip.className = 'pm-project-mode-switcher'
+    strip.setAttribute('role', 'group')
+    strip.setAttribute('aria-label', t('header.mode'))
+    context.after(strip)
+    const select = (mode: ViewMode, focus: boolean) => {
+      this.switchMode(mode)
+      if (focus) this.headerMountEl.querySelector<HTMLButtonElement>(`.pm-project-mode-switcher [data-view-mode="${mode}"]`)
+        ?.focus({ preventScroll: true })
     }
-    if (scope.isMulti) return
-    menu.addSeparator()
-    menu.addItem((item) =>
-      item
-        .setTitle(t('views.overview'))
-        .setIcon('file-text')
-        .onClick(safeAsync(() => this.plugin.router.openProjectOverview(primary.filePath, this.leaf)))
-    )
+    for (const [index, mode] of MODES.entries()) {
+      const button = strip.createEl('button', {
+        attr: { type: 'button', 'data-view-mode': mode, 'aria-pressed': String(mode === this.currentView) }
+      })
+      const icon = button.createSpan({ attr: { 'aria-hidden': 'true' } })
+      setIcon(icon, MODE_ICONS[mode])
+      button.createSpan({ text: modeLabel(mode) })
+      button.onclick = () => select(mode, button.ownerDocument.activeElement === button)
+      button.onkeydown = (event) => {
+        const next = {
+          ArrowLeft: (index + MODES.length - 1) % MODES.length,
+          ArrowRight: (index + 1) % MODES.length,
+          Home: 0,
+          End: MODES.length - 1
+        }[event.key]
+        if (next === undefined) return
+        event.preventDefault()
+        event.stopPropagation()
+        select(MODES[next], true)
+      }
+    }
   }
 
   private projectTimeViewKey(): string | undefined {
@@ -1364,14 +1373,7 @@ export class ProjectView extends ItemView {
   /** The query and option controls as the Tune button lists them in a narrow header. */
   private tuneItems(): TuneItem[][] {
     const scope = this.projectScope
-    const primary = scope?.primary
-    if (!scope || !primary) return []
-    const mode: TuneItem = {
-      icon: MODE_ICONS[this.currentView],
-      label: t('header.mode'),
-      state: modeLabel(this.currentView),
-      onOpen: (anchor) => this.showModeMenu(anchor, scope, primary)
-    }
+    if (!scope) return []
     const filters = countActiveFilters(this.query.filter)
     const sort = this.sortSummary()
     const hidden = this.hiddenFieldCount()
@@ -1430,7 +1432,7 @@ export class ProjectView extends ItemView {
         }
       }
     })
-    return [[mode], query, options]
+    return [query, options]
   }
 
   /** Rebuilt rather than refreshed, so the table keeps its scroll position while its columns change. */
@@ -1553,14 +1555,19 @@ export class ProjectView extends ItemView {
     }
   }
 
-  /** The phone's "More" menu: the view mode and the options the header has no room for. */
+  /** The phone's "More" menu holds the overview and any view-specific options. */
   private fillMoreMenu(menu: PlatformMenu, anchor: HTMLElement): void {
     const scope = this.projectScope
     const primary = scope?.primary
     if (!scope || !primary) return
-    this.addModeItems(menu, scope, primary)
     const options = this.viewOptions(scope)
-    if (options.length) menu.addSeparator()
+    if (!scope.isMulti) {
+      menu.addItem((item) =>
+        item.setTitle(t('views.overview')).setIcon('file-text')
+          .onClick(safeAsync(() => this.plugin.router.openProjectOverview(primary.filePath, this.leaf)))
+      )
+      if (options.length || this.currentView === 'gantt') menu.addSeparator()
+    }
     for (const option of options) {
       if (option === 'zoom') {
         menu.addItem((item) =>
@@ -1588,7 +1595,7 @@ export class ProjectView extends ItemView {
       )
     }
     if (this.currentView === 'gantt') {
-      menu.addSeparator()
+      if (options.length) menu.addSeparator()
       menu.addItem((item) =>
         item
           .setTitle(t('projectView.addMilestone'))

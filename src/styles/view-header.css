@@ -25,6 +25,65 @@
 .pm-vh-slot:empty {
   display: none;
 }
+.pm-project-mode-switcher {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  margin-inline: 2px;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.pm-project-mode-switcher button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: auto;
+  min-height: 26px;
+  padding: 2px 7px;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+.pm-project-mode-switcher button > span:first-child { display: inline-flex; flex: none; }
+.pm-project-mode-switcher button svg { width: 14px; height: 14px; }
+.pm-project-mode-switcher button:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.pm-project-mode-switcher button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--interactive-accent) 15%, var(--background-primary));
+  color: var(--text-accent);
+}
+@container pm-vh (max-width: 860px) {
+  .pm-vh--project-modes:not(.pm-vh--phone) .pm-vh-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(5, auto);
+    grid-template-rows: 40px minmax(34px, auto);
+    height: auto;
+    row-gap: 0;
+    padding-block-end: 4px;
+  }
+  .pm-vh--project-modes:not(.pm-vh--phone) .pm-vh-context { min-width: 0; }
+  .pm-vh--project-modes:not(.pm-vh--phone) .pm-vh-spacer { display: none; }
+  .pm-vh--project-modes:not(.pm-vh--phone) .pm-project-mode-switcher {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin-inline: 0;
+    max-width: 100%;
+  }
+}
+@container pm-vh (max-width: 380px) {
+  .pm-project-mode-switcher button { padding-inline: 4px; white-space: normal; }
+  .pm-project-mode-switcher button > span:first-child { display: none; }
+}
 .pm-vh-context {
   flex-shrink: 1;
   min-width: 160px;
@@ -796,6 +855,15 @@ input.pm-days-input {
   column-gap: 2px;
   height: auto;
 }
+.pm-vh--phone.pm-vh--project-modes .pm-vh-row {
+  grid-template-rows: 48px 48px 44px;
+  grid-template-areas:
+    'context query more'
+    'modes modes modes'
+    'view view tune';
+}
+.pm-vh--phone .pm-project-mode-switcher { grid-area: modes; margin-inline: 0; }
+.pm-vh--phone .pm-project-mode-switcher button { flex: 1; min-height: 44px; }
 .pm-vh--phone .pm-vh-row > .pm-vh-slot {
   margin-left: 0;
   padding-left: 0;

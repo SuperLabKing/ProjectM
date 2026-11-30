@@ -686,8 +686,12 @@ button.pm-icon-trigger {
   margin-bottom: 16px;
 }
 .pm-te-title {
+  display: block;
   width: 100%;
   height: var(--te-title-height, auto);
+  min-height: 1lh;
+  box-sizing: border-box;
+  field-sizing: content;
   margin: 0;
   padding: 0;
   border: none;
@@ -695,6 +699,7 @@ button.pm-icon-trigger {
   background: transparent;
   resize: none;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text-normal);
   font-family: inherit;
   font-size: 24px;

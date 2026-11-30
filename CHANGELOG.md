@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.18] - 2026-11-30
+
+- Show the parent checkbox at the end of each child record’s source path in Work review. Omit parents with confirmed automatic roll-ups and retain manual or unclassified records.
+- Switch directly between Table, Work review, Gantt, and Board using persistent tabs in the project toolbar.
+- Size the task editor title to its content so task properties and description remain visible.
+- Show the task details panel before initializing the native description editor. Skip initialization if the panel has already closed or changed tasks.
+
 ## [0.0.17] - 2026-11-27
 
 - Organize settings into Projects and navigation, Tasks and editing, Views and appearance, Agenda and reminders, and Data and integrations.

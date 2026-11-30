@@ -454,9 +454,12 @@ export class TaskEditor {
     titleInput.value = this.task.title
     titleInput.placeholder = t('taskEditor.titlePlaceholder')
     titleInput.spellcheck = false
+    const autoSizesTitle = titleInput.ownerDocument.defaultView?.CSS.supports('field-sizing', 'content')
     const autosizeTitle = () => {
-      titleInput.setCssProps({ '--te-title-height': 'auto' })
-      titleInput.setCssProps({ '--te-title-height': titleInput.scrollHeight + 'px' })
+      if (autoSizesTitle || !titleInput.isConnected) return
+      // Measure the text with the previous explicit height removed from scrollHeight.
+      titleInput.style.setProperty('--te-title-height', '0px')
+      titleInput.style.setProperty('--te-title-height', titleInput.scrollHeight + 'px')
     }
     const titleError = titleWrap.createDiv({ cls: 'pm-modal-title-error', attr: { hidden: '' } })
     const clearTitleError = () => {
@@ -480,7 +483,7 @@ export class TaskEditor {
     titleInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !Keymap.isModifier(e, this.plugin.settings.editorSaveModifier)) e.preventDefault()
     })
-    window.setTimeout(autosizeTitle, 0)
+    if (!autoSizesTitle) window.setTimeout(autosizeTitle, 0)
 
     const props = body.createDiv('pm-te-props')
     const inherited =
