@@ -210,15 +210,8 @@ textarea.dotpm-live-hidden-source{display:none !important;}
 .pm-task-detail .pm-modal-desc-section[aria-busy="true"] > :is(.pm-modal-description, .pm-modal-desc-preview) {
   display: none;
 }
-.pm-task-detail .pm-modal-desc-section[aria-busy="true"]::after {
-  content: "";
-  display: block;
+.pm-task-detail .pm-modal-desc-section[aria-busy="true"] {
   min-block-size: 180px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  background:
-    linear-gradient(var(--background-modifier-border), var(--background-modifier-border)) 14px 18px / 40% 6px no-repeat,
-    linear-gradient(var(--background-modifier-border), var(--background-modifier-border)) 14px 36px / 28% 6px no-repeat;
 }
 .dotpm-live-native{
   min-height:180px;
@@ -623,12 +616,52 @@ button.dotpm-dm-clear[hidden] { display:none; }
 
 /* Keep the native caret and fold indicators inside the scroll container. */
 .dotpm-live-native .cm-scroller { padding-inline-start: 18px; }
+
+/* Let CodeMirror track the sidebar viewport through its scrolling ancestor. */
+.pm-task-detail .dotpm-live-editor-host {
+  height: auto !important;
+  max-height: none !important;
+  overflow: clip;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.pm-task-detail .dotpm-live-editor-host:focus-within {
+  box-shadow: none;
+}
+.pm-task-detail .dotpm-live-editor-host :is(.markdown-source-view, .cm-editor) {
+  height: auto;
+  max-height: none;
+  flex: none;
+}
+.pm-task-detail .dotpm-live-editor-host .cm-scroller { overflow: visible !important; }
+.pm-task-detail .dotpm-ld-pane { max-height: none !important; }
+
 /* Feel the Notion places its handles inside the scroll container. */
-.dotpm-live-feel-notion .cm-scroller:has(> .block-handle-wrap:not(.is-right)) {
+.dotpm-live-feel-notion:not(.pm-task-detail *) .cm-scroller:has(> .block-handle-wrap:not(.is-right)) {
   padding-left:96px;
 }
-.dotpm-live-feel-notion .cm-scroller:has(> .block-handle-wrap.is-right) {
+.dotpm-live-feel-notion:not(.pm-task-detail *) .cm-scroller:has(> .block-handle-wrap.is-right) {
   padding-right:76px;
+}
+
+.pm-task-detail .dotpm-live-native {
+  overflow-clip-margin: 16px;
+}
+.pm-task-detail .dotpm-live-native .cm-scroller {
+  padding: var(--file-margins, 32px);
+  padding-block: 0;
+}
+/* Keep the controls reachable within the sidebar gutter when the text fills the editor. */
+.pm-task-detail .dotpm-live-feel-notion .cm-scroller:has(> .block-handle-wrap:not(.is-right)) {
+  padding-left: 48px;
+}
+.pm-task-detail .dotpm-live-feel-notion .block-handle-wrap:not(.is-right) {
+  translate: 28px 0;
+}
+.pm-task-detail .dotpm-live-feel-notion .cm-scroller:has(> .block-handle-wrap.is-right) {
+  padding-right: 52px;
 }
 
 /* With a fold widget before the raw task marker, Chromium paints the native

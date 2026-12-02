@@ -598,9 +598,12 @@ button.pm-chip-btn--active:hover {
   background: var(--pm-progress-color, var(--interactive-accent));
   transition: width 0.3s ease;
 }
-.pm-progress-label {
+.pm-progress-label,
+.pm-task-table .pm-table-cell-time {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
+}
+.pm-progress-label {
   min-width: 28px;
 }
 

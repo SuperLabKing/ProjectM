@@ -575,7 +575,7 @@ describe('fields popover', () => {
     'Due',
     'Actual completion',
     'Progress',
-    'Time',
+    'Work time',
     'Client'
   ]
   const catalog = { customFields: [{ id: 'client', name: 'Client', type: 'text' as const }], multi: false }

@@ -84,6 +84,19 @@
   .pm-project-mode-switcher button { padding-inline: 4px; white-space: normal; }
   .pm-project-mode-switcher button > span:first-child { display: none; }
 }
+@container pm-vh (max-width: 560px) {
+  .pm-vh--project-modes:not(.pm-vh--phone) .pm-vh-row {
+    grid-template-columns: repeat(5, auto);
+    grid-template-rows: 34px 34px minmax(34px, auto);
+    justify-content: start;
+  }
+  .pm-vh--project-modes:not(.pm-vh--phone) .pm-vh-context {
+    grid-column: 1 / -1;
+  }
+  .pm-vh--project-modes:not(.pm-vh--phone) .pm-vh-count {
+    display: none;
+  }
+}
 .pm-vh-context {
   flex-shrink: 1;
   min-width: 160px;

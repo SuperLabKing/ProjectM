@@ -1,4 +1,5 @@
 import { t } from '@dotpm/core'
+import { safeAsync } from '@dotpm/ui'
 
 export const FILL_TITLE_WIDTH = 180
 const MIN_COLUMN_WIDTH = 48
@@ -53,7 +54,8 @@ export function attachColumnResize(
   id: string,
   preview: (width?: number) => void,
   save: (width: number) => void,
-  appendUnrendered?: (body: HTMLTableSectionElement) => void
+  appendUnrendered?: (body: HTMLTableSectionElement) => void,
+  prepareFit?: () => Promise<void>
 ): void {
   th.addClass('pm-table-th-resizable')
   const label = t('table.fitProjectColumn')
@@ -70,7 +72,12 @@ export function attachColumnResize(
     preview(width)
     save(width)
   }
-  const fit = () => commit(bounded(fitColumn(table, th, appendUnrendered)))
+  const measureAndCommit = () => commit(bounded(fitColumn(table, th, appendUnrendered)))
+  const fit = prepareFit ? safeAsync(async () => {
+    const width = currentWidth()
+    await prepareFit()
+    if (th.isConnected && currentWidth() === width && !wrapper.hasClass('is-column-resizing')) measureAndCommit()
+  }) : measureAndCommit
   handle.addEventListener('click', (event) => event.stopPropagation())
   handle.addEventListener('dblclick', (event) => {
     event.stopPropagation()

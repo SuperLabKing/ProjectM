@@ -651,6 +651,35 @@ function readProgressTask(text) {
   return { current: /^[x]$/i.test(marker) ? "done" : "todo" };
 }
 
+function checklistWorkTime(description, vault, now = Date.now()) {
+  const doc = Text.of(description.split(/\r?\n/));
+  const tasks = InlineTaskState.taskTree(doc, Number(vault.getConfig("tabSize")) || 4, { readTask: readProgressTask });
+  let elapsed = 0;
+  let running = false;
+  for (const node of tasks.values()) {
+    // A parent timer describes the span of its children, so only sum individual items.
+    if (taskChildren(node).length) continue;
+    const { line, task } = node;
+    const clock = TASK_CLOCK.exec(line.text);
+    if (clock) {
+      elapsed += Number(clock[2]);
+    } else {
+      const stamp = [...line.text.matchAll(TIME_MARKER)].findLast(match => match[1] !== "计划");
+      const legacyStamp = [...line.text.matchAll(InlineTaskState.STATE_SPAN)].at(-1);
+      const duration = stamp?.[4] ?? legacyStamp?.[3].match(/[（(]耗时[^）)]+[）)]/)?.[0];
+      for (const [, value, unit] of duration?.matchAll(/(\d+)(天|小时|分|秒)/g) ?? []) {
+        elapsed += Number(value) * ({ 天: 86400000, 小时: 3600000, 分: 60000, 秒: 1000 })[unit];
+      }
+    }
+    const segment = clock ? Number(clock[1]) : task.startedAt;
+    if (task.current === "start" && segment > 0) {
+      running = true;
+      elapsed += Math.max(0, now - segment);
+    }
+  }
+  return { minutes: Math.round(elapsed / 60000), running };
+}
+
 function calculateTaskProgress(doc, tabSize) {
   const yaml = doc.line(1).text === "---" ? getFrontMatterInfo(doc.toString()) : null;
   const firstLine = yaml?.exists ? doc.lineAt(Math.min(yaml.contentStart, doc.length)).number : 1;
@@ -1893,6 +1922,19 @@ class EditingEnhancements {
     });
   }
 
+  usesChecklistProgress() {
+    return this.settings.enabled && this.settings.mode === "live2";
+  }
+
+  readTaskProgress(description, path) {
+    if (!this.usesChecklistProgress()) return undefined;
+    const { vault } = this.app;
+    if (path && this.isLinkedRollupTask(vault.getFileByPath(path))) return undefined;
+    const tabSize = Number(vault.getConfig("tabSize")) || 4;
+    const { closed, total } = calculateTaskProgress(Text.of(description.split(/\r?\n/)), tabSize);
+    return total ? progressPercent(closed, total) : undefined;
+  }
+
   isLinkedRollupTask(file) {
     if (!file || !this.settings.enabled) return false;
     const { vault, metadataCache } = this.app;
@@ -2187,22 +2229,24 @@ class EditingEnhancements {
       if (this.observer && this.settings.enabled && this.settings.mode === "live2") this.mountLive2(sec, ta, true);
       else this.restoreDotpmDescriptionPreview(sec, ta);
     };
-    win.requestAnimationFrame(() => {
+    if (!panel.classList.contains("pm-task-detail--moving")) {
+      win.setTimeout(finish, 0);
+      return;
+    }
+    // Avoid laying out a long note at the nearly collapsed width, then start editing
+    // as soon as there is room, while the sidebar can still be sliding open.
+    const layoutWidth = panel.parentElement?.clientWidth || 0;
+    const minimumWidth = Math.min(340, layoutWidth * 0.25);
+    const start = win.performance.now();
+    const whenWideEnough = () => {
       if (!stillOpen()) { finish(); return; }
-      const transition = panel.getAnimations().find(animation => animation.transitionProperty === "flex-basis");
-      if (!transition) {
+      if (panel.clientWidth >= minimumWidth || win.performance.now() - start >= 100) {
         win.setTimeout(finish, 0);
-        return;
+      } else {
+        win.requestAnimationFrame(whenWideEnough);
       }
-      const duration = Number(transition.effect?.getComputedTiming().endTime ?? 0);
-      const timeout = win.setTimeout(finish, duration + 50);
-      const settled = () => {
-        if (!this.pendingPanelLive2.has(ta)) return;
-        win.clearTimeout(timeout);
-        win.setTimeout(finish, 0);
-      };
-      void transition.finished.then(settled, settled);
-    });
+    };
+    win.requestAnimationFrame(whenWideEnough);
   }
 
   teardownLive2(sec) {
@@ -2567,11 +2611,14 @@ class EmbeddedEditorBinding {
     const NativeEditor = this.plugin.nativeEditorCtor ||= resolveNativeEditor(this.app, doc);
     const host = this.host = doc.createElement("div");
     host.className = "dotpm-live-editor-host dotpm-live-native";
-    host.style.maxHeight = this.plugin.settings.maxHeight + "px";
-    const rememberedHeight = this.plugin.settings.descriptionHeight;
-    if (Number.isFinite(rememberedHeight) && rememberedHeight >= 180) {
-      host.classList.add("dotpm-live-native-resized");
-      host.style.height = rememberedHeight + "px";
+    const sidebar = this.sec.closest(".pm-task-detail");
+    if (!sidebar) {
+      host.style.maxHeight = this.plugin.settings.maxHeight + "px";
+      const rememberedHeight = this.plugin.settings.descriptionHeight;
+      if (Number.isFinite(rememberedHeight) && rememberedHeight >= 180) {
+        host.classList.add("dotpm-live-native-resized");
+        host.style.height = rememberedHeight + "px";
+      }
     }
     this.ta.before(host);
 
@@ -2604,6 +2651,11 @@ class EmbeddedEditorBinding {
       }
     };
     native.load();
+    if (sidebar) {
+      host.querySelector(".markdown-source-view")?.classList.toggle(
+        "is-readable-line-width", Boolean(this.app.vault.getConfig("readableLineLength"))
+      );
+    }
     native.set(this.ta.value);
     this.restoreFolds();
     const notion = this.app.plugins.plugins["feel-the-notion"];
@@ -2612,7 +2664,7 @@ class EmbeddedEditorBinding {
       const handle = this.view.scrollDOM.querySelector(":scope > .block-handle-wrap");
       handle?.classList.toggle("is-right", notion.settings.handleSide === "right");
     }
-    this.addResizeHandle(host);
+    if (!sidebar) this.addResizeHandle(host);
     const modal = this.sec.closest(".pm-modal--task");
     if (modal) this.addResizeHandle(modal, true);
 
@@ -2755,11 +2807,16 @@ class EmbeddedEditorBinding {
     this.hadDescriptionTasks ||= total > 0;
     const surface = this.sec.closest(".pm-te-surface");
     const icon = surface?.querySelector(".pm-prop-row .lucide-percent");
-    const label = icon?.closest(".pm-prop-row")?.querySelector(".pm-prop-inline-label");
+    const row = icon?.closest(".pm-prop-row");
+    const label = row?.querySelector(".pm-prop-inline-label");
+    const fill = row?.querySelector(".pm-te-progress .pm-progress-fill");
     const text = progressPercent(closed, total) + "%";
-    if (label && label.textContent !== text) {
-      this.progressLabel ||= { element: label, text: label.textContent };
+    if (label && (label.textContent !== text || (fill && fill.style.width !== text))) {
+      if (this.progressLabel?.element !== label) {
+        this.progressLabel = { element: label, text: label.textContent, fill, width: fill?.style.width };
+      }
       label.textContent = text;
+      if (fill) fill.style.width = text;
     }
   }
 
@@ -2976,7 +3033,11 @@ class EmbeddedEditorBinding {
     this.win.clearTimeout(this.dateTimer);
     this.rememberFolds();
     this.resizeCleanup?.forEach(cleanup => cleanup());
-    if (this.progressLabel) this.progressLabel.element.textContent = this.progressLabel.text;
+    if (this.progressLabel) {
+      const { element, text, fill, width } = this.progressLabel;
+      element.textContent = text;
+      if (fill) fill.style.width = width;
+    }
     this.releaseActiveEditor();
     this.ta.removeEventListener("input", this.onTaInput);
     this.view?.contentDOM.removeEventListener("focus", this.onFocus);
@@ -3084,7 +3145,7 @@ function editingDefinitions(plugin) {
   ];
 }
 
-module.exports = { EditingEnhancements, editingDefinitions };
+module.exports = { EditingEnhancements, editingDefinitions, checklistWorkTime };
 
 // Existing date picker, bundled with plugin-owned startup and cleanup.
 // QuickAdd User Script（Run on startup）

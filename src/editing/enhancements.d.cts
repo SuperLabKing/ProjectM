@@ -1,4 +1,4 @@
-import type { Plugin, SettingDefinitionRender } from 'obsidian'
+import type { Plugin, SettingDefinitionRender, Vault } from 'obsidian'
 
 export class EditingEnhancements {
   constructor(host: Plugin, storage: {
@@ -7,6 +7,10 @@ export class EditingEnhancements {
   })
   start(): Promise<void>
   stop(): void
+  usesChecklistProgress(): boolean
+  readTaskProgress(description: string, path?: string): number | undefined
 }
 
 export function editingDefinitions(plugin: EditingEnhancements): SettingDefinitionRender[]
+
+export function checklistWorkTime(description: string, vault: Vault): { minutes: number; running: boolean }

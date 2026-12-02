@@ -102,7 +102,7 @@ describe('snapshot table', () => {
       'Due',
       'Actual completion',
       'Progress',
-      'Time',
+      'Work time',
       'Sprint'
     ])
     const rows = Array.from(host.querySelectorAll('tbody tr')).map((tr) => (tr as HTMLElement).dataset.taskId)

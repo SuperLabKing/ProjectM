@@ -3,6 +3,7 @@ import type PMPlugin from '#main'
 import type { ProjectRef } from '#store'
 import { t, type PMSettings } from '@dotpm/core'
 import { safeAsync } from '@dotpm/ui'
+import { PROJECT_OVERVIEW_ICON } from '#ui/tab'
 
 export interface ProjectContextMenuOptions {
   plugin: PMPlugin
@@ -33,7 +34,7 @@ export function openProjectContextMenu(
   menu.addItem((item) =>
     item
       .setTitle(t('project.openOverview'))
-      .setIcon('file-text')
+      .setIcon(PROJECT_OVERVIEW_ICON)
       .onClick(safeAsync(() => plugin.router.openProjectOverview(ref.path)))
   )
   menu.addItem((item) =>

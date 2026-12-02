@@ -12,7 +12,7 @@ export interface InputControlOpts {
 }
 
 /** Backs Progress. `number` rounds and clamps on commit, and is read only for inputType 'number'. */
-export function renderInputControl(opts: InputControlOpts): void {
+export function renderInputControl(opts: InputControlOpts): HTMLButtonElement {
   const inputType = opts.inputType ?? 'text'
   const has = opts.value !== ''
   const trigger = opts.container.createEl('button', { cls: 'pm-prop-inline' })
@@ -33,6 +33,7 @@ export function renderInputControl(opts: InputControlOpts): void {
       }
     })
   })
+  return trigger
 }
 
 function clampNumber(raw: string, bounds: { min?: number; max?: number }): string {

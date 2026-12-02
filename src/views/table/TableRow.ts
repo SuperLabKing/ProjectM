@@ -7,7 +7,7 @@ import {
   stringifyCustomValue,
   type CustomFieldDef,
   type Project,
-  totalLoggedHours
+  type Task
 } from '@dotpm/core'
 import {
   safeAsync,
@@ -23,7 +23,6 @@ import {
   ProgressCell,
   SelectCell,
   StatusCell,
-  TimeCell,
   TitleCell
 } from '@dotpm/ui'
 import { updateSelectCheckboxes, getVisibleTaskIds, refreshTableBody } from './TableRenderer'
@@ -33,6 +32,8 @@ import { buildTaskContextMenu } from '#ui/TaskContextMenu'
 import { collapsedTaskIds, toggleCollapsed } from '../collapse'
 import { linkedRefs } from '../linkedRefs'
 import { animateTableFold } from './animateTableFold'
+import { checklistWorkTime } from '../../editing/enhancements.cjs'
+import { formatChecklistWorkTime } from '../../editing/checklistWorkTime'
 
 export function renderTaskRow(
   tbody: HTMLElement,
@@ -59,7 +60,7 @@ export function renderTaskRow(
   })
 
   if (measureColumn !== undefined) {
-    renderTaskCells(row, flat, project, ctx, [measureColumn])
+    renderTaskCells(row, flat, project, ctx, [measureColumn], true)
     return row
   }
 
@@ -124,10 +125,13 @@ function renderTaskCells(
   flat: TableTreeRow,
   project: Project,
   ctx: TableContext,
-  columns: string[]
+  columns: string[],
+  measuring = false
 ): void {
   const { task } = flat
   const customFields = ctx.scope.customFields()
+  let bodyReady: Promise<void> | undefined
+  const loadBody = () => (bodyReady ??= ctx.plugin.store.loadTaskBody(task))
   for (const column of columns) {
     switch (column) {
       case 'title':
@@ -186,9 +190,17 @@ function renderTaskCells(
           }
         })
         break
-      case 'progress':
+      case 'progress': {
+        const editing = ctx.plugin.editingEnhancements
+        const read = () => editing?.readTaskProgress(task.description, task.filePath) ?? task.progress
+        const value = !measuring && task.filePath && editing?.usesChecklistProgress()
+          ? loadBody().then(read).catch((error) => {
+            console.error('[PM] Failed to read task progress', error)
+            return task.progress
+          })
+          : read()
         new ProgressCell(row, {
-          value: task.progress,
+          value,
           color: getStatusConfig(ctx.statuses, task.status)?.color ?? 'var(--interactive-accent)',
           onSave: async (progress) => {
             await ctx.plugin.store.updateTask(project, task.id, { progress })
@@ -196,8 +208,9 @@ function renderTaskCells(
           }
         })
         break
+      }
       case 'time':
-        new TimeCell(row, { logged: totalLoggedHours(task), estimate: task.timeEstimate ?? 0 })
+        renderWorkTimeCell(row, task, ctx, measuring, loadBody)
         break
       default: {
         const cf = customFields.find((field) => `cf:${field.id}` === column)
@@ -207,6 +220,27 @@ function renderTaskCells(
     }
   }
 
+}
+
+function renderWorkTimeCell(
+  row: HTMLElement, task: Task, ctx: TableContext, measuring: boolean, loadBody: () => Promise<void>
+): void {
+  const cell = row.createEl('td', { cls: 'pm-table-cell pm-table-cell-time' })
+  if (task.type === 'milestone') return
+  const update = () => {
+    const { minutes, running } = checklistWorkTime(task.description, ctx.plugin.app.vault)
+    const text = formatChecklistWorkTime(minutes)
+    if (cell.textContent !== text) cell.setText(text)
+    return running
+  }
+  if (measuring) {
+    update()
+    return
+  }
+  void safeAsync(async () => {
+    await loadBody()
+    if (cell.isConnected && update()) ctx.state.runningWorkTimes.set(cell, update)
+  })()
 }
 
 function renderTitleCell(row: HTMLElement, flat: TableTreeRow, project: Project, ctx: TableContext): void {

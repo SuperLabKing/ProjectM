@@ -70,6 +70,7 @@ export interface TableState {
   windowStart: number
   windowEnd: number
   renderWindow: (() => void) | null
+  runningWorkTimes: Map<HTMLElement, () => boolean>
   rowDrag?: TreeRowDrag
   appendUnrenderedColumnCells?: (body: HTMLTableSectionElement, column: string) => void
   renderLinkedRow?: (row: TableTreeRow, measureColumn?: string) => HTMLTableRowElement | undefined
@@ -215,6 +216,7 @@ export function renderTable(ctx: TableContext): void {
       th.setText(label)
     }
     attachColumnAlignment(th, id, ctx.plugin, ctx.scope.key)
+    const fitReadsBody = id === 'time' || (id === 'progress' && ctx.plugin.editingEnhancements?.usesChecklistProgress())
     attachColumnResize(
       th,
       table,
@@ -227,7 +229,15 @@ export function renderTable(ctx: TableContext): void {
         calibrateRowHeight(ctx)
         ctx.onFieldsChange()
       },
-      (body) => ctx.state.appendUnrenderedColumnCells?.(body, id)
+      (body) => ctx.state.appendUnrenderedColumnCells?.(body, id),
+      fitReadsBody ? async () => {
+        const tasks = groupRows(ctx.state.visibleRows, ctx).flatMap((row) =>
+          'task' in row && !row.task.id.startsWith(LINKED_ROW_PREFIX) ? [row.task] : []
+        )
+        for (let start = 0; start < tasks.length; start += 16) {
+          await Promise.all(tasks.slice(start, start + 16).map((task) => ctx.plugin.store.loadTaskBody(task)))
+        }
+      } : undefined
     )
   }
   paintSortIndicators()
@@ -447,7 +457,9 @@ function renderWindowRows(ctx: TableContext): void {
   const renderLinked = state.renderLinkedRow
   state.appendUnrenderedColumnCells = (body, column) => {
     for (const [index, row] of rows.entries()) {
-      if ((index >= start && index < end) || !('task' in row)) continue
+      if (!('task' in row)) continue
+      // Work time and progress can still be loading when a fit is requested.
+      if (column !== 'time' && column !== 'progress' && index >= start && index < end) continue
       if (row.task.id.startsWith(LINKED_ROW_PREFIX)) {
         const element = renderLinked?.(row, column)
         const cell = element?.cells[2]
@@ -462,6 +474,7 @@ function renderWindowRows(ctx: TableContext): void {
   }
 
   tbody.empty()
+  state.runningWorkTimes.clear()
   if (start > 0) spacerRow(tbody, colCount, start * state.rowHeight)
   for (let i = start; i < end; i++) {
     const row = rows[i]

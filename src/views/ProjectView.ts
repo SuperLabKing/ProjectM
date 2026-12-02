@@ -1,6 +1,6 @@
 import { ItemView, Menu, Platform, Scope, setIcon, WorkspaceLeaf } from 'obsidian'
 import type PMPlugin from '#main'
-import { addTabPageItems, refreshTabTitle } from '#ui/tab'
+import { addTabPageItems, PROJECT_OVERVIEW_ICON, refreshTabTitle } from '#ui/tab'
 import {
   type GanttGranularity,
   type NonWorkingDays,
@@ -33,10 +33,8 @@ import {
   tn
 } from '@dotpm/core'
 import {
-  folderOf,
   personKeyer,
   ProjectScope,
-  projectFolderOf,
   type ProjectRef,
   resolveScopePaths,
   scopeKey,
@@ -60,7 +58,6 @@ import {
   openGroupPopover,
   type BoardColumn,
   FilterBar,
-  openProjectSwitcher,
   openSavedViewsPopover,
   openSearchPopover,
   openSortPopover,
@@ -69,7 +66,6 @@ import {
   renderGroupPanel,
   renderGlyph,
   renderSortPanel,
-  renderBreadcrumb,
   safeAsync,
   SearchBox,
   showMenuBelow,
@@ -85,7 +81,6 @@ import {
   type TuneSheetProps,
   type SortField,
   type StepperProps,
-  type SwitcherProject,
   type TuneItem,
   SavedViewSlot,
   summarizeSort,
@@ -114,6 +109,7 @@ interface ProjectViewState {
   /** How a project view was addressed before scopes; still accepted from saved layouts. */
   filePath?: string
   anchor?: string
+  viewMode?: ViewMode
   [key: string]: unknown
 }
 
@@ -128,7 +124,6 @@ interface ProjectTreePreferences {
   branches?: Record<string, boolean>
 }
 const MODE_ICONS: Record<ViewMode, string> = { table: 'table', gantt: 'chart-gantt', timeline: 'history', kanban: 'kanban' }
-const SCOPE_ICONS = { picked: 'layers', folder: 'folder', vault: 'vault' }
 const modeLabel = (mode: ViewMode): string => t(`views.${mode}`)
 const granularityLabel = (granularity: GanttGranularity): string => t(`granularity.${granularity}`)
 
@@ -221,7 +216,7 @@ export class ProjectView extends ItemView {
     this.plugin = plugin
     this.currentView = plugin.settings.defaultView
     this.granularity = plugin.settings.ganttGranularity
-    this.navigation = false
+    this.navigation = true
     this.keyScope = new Scope(this.app.scope)
     this.scope = this.keyScope
     this.keyScope.register(['Mod'], 's', () => {
@@ -279,22 +274,25 @@ export class ProjectView extends ItemView {
     return this.projectScope?.primary ?? null
   }
 
-  async setState(state: ProjectViewState, result: unknown): Promise<void> {
+  async setState(state: ProjectViewState, result: import('obsidian').ViewStateResult): Promise<void> {
     const spec = specOf(state)
     if (typeof state.anchor === 'string') this.anchorPath = state.anchor
     if (spec && (!this.spec || scopeKey(this.spec) !== scopeKey(spec))) {
+      if (result && this.spec) result.history = true
       this.editingGantt = false
       this.spec = spec
-      await this.loadScope()
+      const mode = state.viewMode
+      await this.loadScope(mode && MODES.includes(mode) ? mode : undefined)
     }
-    await super.setState(state, result as import('obsidian').ViewStateResult)
+    await super.setState(state, result)
   }
 
   getState(): ProjectViewState {
     return {
       scope: this.spec ?? undefined,
       filePath: this.projectScope?.primary?.filePath,
-      anchor: this.anchorPath ?? undefined
+      anchor: this.anchorPath ?? undefined,
+      viewMode: this.currentView
     }
   }
 
@@ -413,7 +411,7 @@ export class ProjectView extends ItemView {
     void this.refreshProject()
   }
 
-  private async loadScope(keepCurrentView = false, viewMode?: ViewMode): Promise<void> {
+  private async loadScope(viewMode?: ViewMode): Promise<void> {
     this.ensureInitialized()
     const spec = this.spec
     if (!spec) return
@@ -433,7 +431,7 @@ export class ProjectView extends ItemView {
     if (enteringScope) {
       this.defaultViewAppliedFor = this.projectScope.key
       this.editingGantt = false
-      if (!keepCurrentView) this.currentView = this.projectScope.config.defaultView
+      this.currentView = this.projectScope.config.defaultView
     }
     this.loadFilterFromSettings()
     if (viewMode) this.currentView = viewMode
@@ -450,20 +448,12 @@ export class ProjectView extends ItemView {
     this.renderCurrentView()
   }
 
-  private async switchScope(spec: ScopeSpec, keepCurrentView: boolean, viewMode?: ViewMode): Promise<void> {
-    this.spec = spec
-    await this.loadScope(keepCurrentView, viewMode)
-    if (this.spec === spec) await this.leaf.setViewState({ type: PM_PROJECT_VIEW_TYPE, state: this.getState() })
-  }
-
-  /** Opens the destination in the same leaf or a new tab. */
-  private async goTo(spec: ScopeSpec, newTab: boolean, fromProjectTree = false): Promise<void> {
-    if (newTab) {
-      await this.plugin.router.openScope(spec)
-      return
-    }
-    const keepCurrentView = fromProjectTree || this.currentView === 'table' || this.currentView === 'kanban'
-    await this.switchScope(spec, keepCurrentView, fromProjectTree ? this.currentView : undefined)
+  /** Let Obsidian capture the old scope before loading the next project. */
+  private async navigateProjectTree(scope: ScopeSpec): Promise<void> {
+    await this.leaf.setViewState({
+      type: PM_PROJECT_VIEW_TYPE,
+      state: { scope, anchor: this.anchorPath ?? undefined, viewMode: this.currentView }
+    })
   }
 
   private loadFilterFromSettings(): void {
@@ -707,13 +697,6 @@ export class ProjectView extends ItemView {
   }
 
   private renderContextSlot(parent: HTMLElement, scope: ProjectScope, primary: Project): void {
-    const kind = scope.spec.kind
-    const count = scope.projects.length
-    const common = {
-      onSwitch: (anchor: HTMLElement) => this.openSwitcher(anchor, scope, primary),
-      switchLabel: t('header.switchProject'),
-      foldLabel: t('header.parentProjects')
-    }
     new IconButton(parent)
       .setIcon('arrow-left')
       .setTooltip(t('project.backToDashboard'))
@@ -729,36 +712,12 @@ export class ProjectView extends ItemView {
     this.projectTreeToggle = treeToggle.el
     this.syncProjectTree()
     if (!scope.isMulti && !Platform.isPhone) {
-      new IconButton(parent)
-        .setIcon('file-text')
-        .setTooltip(t('views.overview'))
+      new ChipButton(parent)
+        .setIcon(PROJECT_OVERVIEW_ICON)
+        .setLabel(t('views.overview'))
+        .setVariant('flat')
         .onClick(safeAsync(() => this.plugin.router.openProjectOverview(primary.filePath, this.leaf)))
     }
-    if (kind === 'project' || kind === 'subtree') {
-      renderBreadcrumb(parent, {
-        ...common,
-        icon: primary.icon,
-        color: primary.color,
-        ancestors: this.plugin.index.ancestorRefs(primary.filePath).map((ref) => ({
-          title: ref.title,
-          onOpen: safeAsync((newTab: boolean) => this.goTo(this.plugin.router.projectTaskScope(ref.path), newTab))
-        })),
-        title: primary.title
-      })
-      return
-    }
-    const named = kind === 'picked' ? scope.projects.slice(0, 2) : []
-    let title = t('scope.all')
-    if (kind === 'picked') title = named.map((project) => project.title).join(', ')
-    else if (scope.spec.kind === 'folder') title = scope.spec.path || t('scope.vault')
-    renderBreadcrumb(parent, {
-      ...common,
-      icon: SCOPE_ICONS[kind],
-      ancestors: [],
-      title,
-      badge: kind === 'picked' && count > named.length ? `+${count - named.length}` : undefined,
-      scoped: true
-    })
   }
 
   private renderModeSwitcher(context: HTMLElement): void {
@@ -815,48 +774,6 @@ export class ProjectView extends ItemView {
     this.currentView = mode
     this.renderHeader()
     this.renderCurrentView()
-  }
-
-  private openSwitcher(anchor: HTMLElement, scope: ProjectScope, primary: Project): void {
-    const index = this.plugin.index
-    const spec = scope.spec
-    const projects: SwitcherProject[] = []
-    const add = (ref: ProjectRef, parent: string | undefined, folder: string): void => {
-      projects.push({
-        path: ref.path,
-        title: ref.title,
-        icon: ref.icon,
-        color: ref.color,
-        parent,
-        folder,
-        taskCount: index.counts(ref).total
-      })
-      for (const child of index.childRefs(ref.path)) add(child, ref.path, folder)
-    }
-    const roots = index.rootRefs().map((ref) => ({ ref, folder: this.containingFolder(ref.path) }))
-    roots.sort((a, b) => a.folder.localeCompare(b.folder))
-    for (const { ref, folder } of roots) add(ref, undefined, folder)
-
-    const anchorProject = scope.projects.find((project) => project.filePath === this.anchorPath) ?? primary
-    const path = spec.kind === 'project' ? spec.path : anchorProject.filePath
-    const pick = safeAsync((picked: string) => this.goTo(this.plugin.router.projectTaskScope(picked), false))
-    openProjectSwitcher(anchor, {
-      projects,
-      selected: scope.projects.map((project) => project.filePath),
-      current: spec.kind === 'project' ? spec.path : undefined,
-      presets:
-        spec.kind === 'project'
-          ? []
-          : [
-              {
-                label: t('scope.only', { title: index.projectRef(path)?.title ?? anchorProject.title }),
-                active: false,
-                onPick: () => pick(path)
-              }
-            ],
-      onScopeCheck: pick,
-      onPick: pick
-    })
   }
 
   private syncProjectTree(): void {
@@ -1001,7 +918,7 @@ export class ProjectView extends ItemView {
         this.saveProjectTreePreferences({ branches }, `dotpm-project-tree:${(lineage[0] ?? ref).id}`)
         if (Platform.isPhone) this.projectTreeOpen = false
         if (spec?.kind === 'project' && ref.path === spec.path) this.renderProjectTree()
-        else await this.goTo({ kind: 'project', path: ref.path }, false, true)
+        else await this.navigateProjectTree({ kind: 'project', path: ref.path })
       }
       nav.createDiv({ cls: 'pm-project-tree-heading', text: t('header.projectTree') })
       if (parent) {
@@ -1031,7 +948,7 @@ export class ProjectView extends ItemView {
       renderGlyph(all, { icon: 'layers' })
       all.createSpan({ cls: 'pm-project-tree-name', text: t('header.projectTreeAllProjects') })
       all.onclick = safeAsync(async () => {
-        if (!allSelected) await this.goTo({ kind: 'vault' }, false, true)
+        if (!allSelected) await this.navigateProjectTree({ kind: 'vault' })
       })
       const drag =
         this.plugin.settings.projectManualOrder !== false
@@ -1201,11 +1118,6 @@ export class ProjectView extends ItemView {
         })
       )
     }
-  }
-
-  /** The folder a project sits in. A project owns its folder, so that is the one holding it. */
-  private containingFolder(projectPath: string): string {
-    return folderOf(projectFolderOf(this.app, projectPath) ?? projectPath)
   }
 
   private renderViewSlot(parent: HTMLElement): void {
@@ -1563,7 +1475,7 @@ export class ProjectView extends ItemView {
     const options = this.viewOptions(scope)
     if (!scope.isMulti) {
       menu.addItem((item) =>
-        item.setTitle(t('views.overview')).setIcon('file-text')
+        item.setTitle(t('views.overview')).setIcon(PROJECT_OVERVIEW_ICON)
           .onClick(safeAsync(() => this.plugin.router.openProjectOverview(primary.filePath, this.leaf)))
       )
       if (options.length || this.currentView === 'gantt') menu.addSeparator()

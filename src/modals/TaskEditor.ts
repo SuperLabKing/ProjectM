@@ -30,7 +30,8 @@ import { safeAsync, renderGlyph } from '@dotpm/ui'
 import { saveShortcutLabel } from '../utils'
 import { confirmDialog, openTaskByPath } from '#ui/ModalFactory'
 import { renderTaskFormFields } from './TaskFormFields'
-import { renderTimeTrackingPanel } from './TimeTrackingPanel'
+import { checklistWorkTime } from '../editing/enhancements.cjs'
+import { formatChecklistWorkTime, WORK_TIME_REFRESH_MS } from '../editing/checklistWorkTime'
 import { renderSubtasksPanel } from './SubtasksPanel'
 import { NoteLinkSuggest } from './NoteLinkSuggest'
 
@@ -53,6 +54,7 @@ export class TaskEditor {
   private inserted = false
   private cancelled = false
   private autoSaveTimer: number | undefined
+  private workTimeTimer: number | undefined
   private saveStateEl: HTMLElement | null = null
   private saveState: 'saved' | 'saving' | 'failed' = 'saved'
   private descriptionPreview: Component | null = null
@@ -176,6 +178,7 @@ export class TaskEditor {
 
   handleClose(): void {
     window.clearTimeout(this.autoSaveTimer)
+    window.clearTimeout(this.workTimeTimer)
     for (const event of ['input', 'change', 'click', 'compositionend']) {
       this.containerEl?.removeEventListener(event, this.onEditorChange)
     }
@@ -403,6 +406,7 @@ export class TaskEditor {
   private render(): void {
     const contentEl = this.containerEl
     if (!contentEl) return
+    window.clearTimeout(this.workTimeTimer)
     this.descriptionPreview?.unload()
     this.descriptionPreview = null
     contentEl.empty()
@@ -486,11 +490,20 @@ export class TaskEditor {
     if (!autoSizesTitle) window.setTimeout(autosizeTitle, 0)
 
     const props = body.createDiv('pm-te-props')
+    const compact = this.host.surface === 'panel'
+    const workTime = createSpan({ cls: 'pm-prop-value pm-checklist-work-time' })
+    const refreshWorkTime = () => {
+      window.clearTimeout(this.workTimeTimer)
+      if (this.task.type === 'milestone') return
+      const { minutes, running } = checklistWorkTime(this.task.description, this.app.vault)
+      workTime.setText(formatChecklistWorkTime(minutes))
+      if (running) this.workTimeTimer = window.setTimeout(refreshWorkTime, WORK_TIME_REFRESH_MS)
+    }
     const inherited =
       !!this.parentId ||
       (!this.isNew && groupRoot(this.project, this.task.id) !== this.task.id && this.parentId === this.originalParentId)
     const currentGroup = groupForRow(this.plugin, this.project, this.parentId ?? this.task.id)
-    renderTaskFormFields(props, {
+    const moreProperties = renderTaskFormFields(props, {
       task: this.task,
       project: this.project,
       plugin: this.plugin,
@@ -504,6 +517,11 @@ export class TaskEditor {
           ? (currentGroup?.id ?? null)
           : this.groupId,
       groupInherited: inherited,
+      compact,
+      progress: compact
+        ? this.plugin.editingEnhancements?.readTaskProgress(this.task.description, this.task.filePath) ?? this.task.progress
+        : this.task.progress,
+      workTime,
       setGroupId: (id) => {
         this.groupId = id
       },
@@ -517,15 +535,41 @@ export class TaskEditor {
       shownExtras: this.shownExtras,
       openTask: (path) => { void this.openLinkedTask(path) }
     })
+    refreshWorkTime()
 
-    const summarySection = body.createEl('label', { cls: 'pm-te-summary' })
-    summarySection.createSpan({ text: t('common.description'), cls: 'pm-modal-section-title' })
-    const summaryInput = summarySection.createEl('textarea', { cls: 'pm-te-summary-input', attr: { rows: '2' } })
+    const summarySection = body.createEl(compact ? 'div' : 'label', { cls: 'pm-te-summary' })
+    const summaryLabel = summarySection.createSpan({ text: t('common.description'), cls: 'pm-modal-section-title' })
+    const summaryInput = summarySection.createEl('textarea', {
+      cls: 'pm-te-summary-input',
+      attr: { rows: compact ? '1' : '2', 'aria-label': t('common.description') }
+    })
     summaryInput.value = this.task.summary ?? ''
     summaryInput.placeholder = t('taskEditor.summaryPlaceholder')
     summaryInput.addEventListener('input', () => {
       this.task.summary = summaryInput.value.trim()
     })
+    if (compact) {
+      props.before(summarySection)
+      const addSummary = summarySection.createEl('button', {
+        cls: 'pm-te-add-summary',
+        attr: { type: 'button' }
+      })
+      setIcon(addSummary.createSpan(), 'plus')
+      addSummary.createSpan({ text: t('taskEditor.addDescription') })
+      const showSummary = (visible: boolean) => {
+        summaryLabel.hidden = !visible
+        summaryInput.hidden = !visible
+        addSummary.hidden = visible
+      }
+      showSummary(Boolean(summaryInput.value.trim()))
+      addSummary.addEventListener('click', () => {
+        showSummary(true)
+        summaryInput.focus()
+      })
+      summaryInput.addEventListener('blur', () => {
+        if (!summaryInput.value.trim()) showSummary(false)
+      })
+    }
 
     const descSection = body.createDiv('pm-modal-section pm-modal-desc-section')
     descSection.createEl('h4', { text: t('taskEditor.details'), cls: 'pm-modal-section-title' })
@@ -578,6 +622,7 @@ export class TaskEditor {
         }
       )
       descArea.value = this.task.description
+      refreshWorkTime()
       void renderPreview()
     }
 
@@ -634,6 +679,7 @@ export class TaskEditor {
 
     descArea.addEventListener('input', () => {
       this.task.description = descArea.value
+      refreshWorkTime()
       autoResize()
     })
     descArea.addEventListener('blur', () => showPreview())
@@ -679,6 +725,7 @@ export class TaskEditor {
     this.noteSuggest?.destroy()
     this.noteSuggest = new NoteLinkSuggest(this.app, descArea, (newValue) => {
       this.task.description = newValue
+      refreshWorkTime()
       autoResize()
       this.queueSave()
     })
@@ -750,7 +797,8 @@ export class TaskEditor {
     const subtasksPreview = new Component()
     subtasksPreview.load()
     this.subtasksPreview = subtasksPreview
-    renderSubtasksPanel(body, this.task, this.plugin.store.configFor(this.project).statuses, {
+    const taskSections = compact ? moreProperties : body
+    renderSubtasksPanel(taskSections, this.task, this.plugin.store.configFor(this.project).statuses, {
       app: this.app,
       component: subtasksPreview,
       loadDescription: async (subtask) => {
@@ -762,8 +810,6 @@ export class TaskEditor {
       changed: () => this.queueSave(),
       openSubtask: (path) => { void this.openLinkedTask(path) }
     })
-
-    renderTimeTrackingPanel(body, this.task)
 
     const footer = contentEl.createDiv('pm-te-footer')
 

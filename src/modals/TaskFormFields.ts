@@ -40,6 +40,9 @@ export interface TaskFormFieldsContext {
   groupId: string | null
   groupInherited: boolean
   setGroupId: (id: string | null) => void
+  compact: boolean
+  progress: number
+  workTime: HTMLElement
   moreOpen: boolean
   setMoreOpen: (open: boolean) => void
   changed: () => void
@@ -68,7 +71,7 @@ const repeatOptions = (): SelectItem[] => [
  * property". Single-selects and dates re-render the form on change; multi-selects mutate
  * the task in place and refresh their own chips.
  */
-export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFieldsContext): void {
+export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFieldsContext): HTMLDetailsElement {
   const { task, project, plugin, rerender, shownExtras } = ctx
   const { statuses, priorities, priorityIcons, customFields } = plugin.store.configFor(project)
   const essential = container.createDiv('pm-prop-grid pm-prop-grid--essential')
@@ -103,8 +106,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
     'shapes'
   )
 
-  // The parent picker shares the type row and shows only for subtasks; an empty cell holds
-  // the column otherwise, so switching type never reflows the grid.
+  // Only the fixed layout reserves a column for the parent picker.
   if (task.type === 'subtask') {
     renderPropRow(
       grid,
@@ -134,7 +136,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       },
       'corner-up-right'
     )
-  } else {
+  } else if (!ctx.compact) {
     grid.createDiv()
   }
 
@@ -201,8 +203,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
     'calendar-clock'
   )
 
-  // Start shares the dates row with Due. Milestones have no start, so an empty cell holds
-  // the slot and Assignees still leads the next row.
+  // Milestones reserve the Start cell only in the expanded property grid.
   if (task.type !== 'milestone') {
     renderPropRow(
       grid,
@@ -222,7 +223,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       },
       'play'
     )
-  } else {
+  } else if (!ctx.compact) {
     grid.createDiv()
   }
 
@@ -275,14 +276,15 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
   }
 
   if (task.type !== 'milestone') {
+    const summaryGrid = ctx.compact ? essential : grid
     renderPropRow(
-      grid,
+      summaryGrid,
       t('taskForm.progress'),
       () => {
         const cell = createDiv('pm-prop-value')
-        renderInputControl({
+        const trigger = renderInputControl({
           container: cell,
-          value: String(task.progress),
+          value: String(ctx.progress),
           inputType: 'number',
           suffix: '%',
           number: { min: 0, max: 100 },
@@ -291,10 +293,18 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
             rerender()
           }
         })
+        if (ctx.compact) {
+          trigger.addClass('pm-te-progress')
+          const track = trigger.createSpan({ cls: 'pm-progress-track', attr: { 'aria-hidden': 'true' } })
+          const fill = track.createSpan({ cls: 'pm-progress-fill' })
+          fill.style.width = `${Math.max(0, Math.min(100, ctx.progress))}%`
+          trigger.prepend(track)
+        }
         return cell
       },
       'percent'
     )
+    renderPropRow(summaryGrid, t('time.checklistWorkTime'), () => ctx.workTime, 'clock')
   }
 
   if (task.recurrence || shownExtras.has('repeat')) {
@@ -358,7 +368,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
     },
     'tag'
   )
-  tagsRow.addClass('pm-prop-row--wide')
+  if (!ctx.compact) tagsRow.addClass('pm-prop-row--wide')
 
   const groups = projectGroups(plugin, project)
   renderPropRow(
@@ -505,4 +515,5 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       renderPropRow(cfGrid, cf.name, () => renderCustomFieldInput(cf, task, project, plugin, rerender))
     }
   }
+  return more
 }

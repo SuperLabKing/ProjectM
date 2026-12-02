@@ -3,6 +3,8 @@ import type PMPlugin from '#main'
 import { t } from '@dotpm/core'
 import { safeAsync } from '@dotpm/ui'
 
+export const PROJECT_OVERVIEW_ICON = 'panels-top-left'
+
 /** A page of one note that a tab's "More options" menu can open in the same tab. */
 export type TabPage = 'overview' | 'tasks' | 'edit' | 'note'
 
@@ -17,7 +19,7 @@ export function addTabPageItems(
   const items: Record<TabPage, { title: string; icon: string; open: () => Promise<void> }> = {
     overview: {
       title: t('project.openOverview'),
-      icon: 'gauge',
+      icon: PROJECT_OVERVIEW_ICON,
       open: () => plugin.router.openProjectOverview(path, leaf)
     },
     tasks: {

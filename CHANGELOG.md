@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.19] - 2026-12-02
+
+- Put the task summary below the title and arrange sidebar properties in a responsive grid. Move start date and subtasks into More properties.
+- Use one vertical scrolling area for the task sidebar and respect Obsidian's readable line width. Start the native editor sooner without switching through a temporary Markdown preview.
+- Calculate work time from checkbox timers in both the task table and the editor, excluding parent timers when their children are counted. Share checkbox-derived progress between both views and keep the sidebar bar and percentage in sync.
+- Use the project tree for project switching and show a labeled Project overview button with a consistent icon.
+- Record same-tab project navigation in Obsidian's history and restore the task view mode when navigating back or forward.
+
 ## [0.0.18] - 2026-11-30
 
 - Show the parent checkbox at the end of each child record’s source path in Work review. Omit parents with confirmed automatic roll-ups and retain manual or unclassified records.

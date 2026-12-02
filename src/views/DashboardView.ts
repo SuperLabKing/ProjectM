@@ -89,7 +89,7 @@ export class DashboardView extends ItemView {
   constructor(leaf: WorkspaceLeaf, plugin: PMPlugin) {
     super(leaf)
     this.plugin = plugin
-    this.navigation = false
+    this.navigation = true
     this.scope = new Scope(this.app.scope)
     this.scope.register(['Mod'], 's', () => {
       if (!this.viewChanges().length) return true

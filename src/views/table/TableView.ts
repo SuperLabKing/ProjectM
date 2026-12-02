@@ -23,6 +23,7 @@ import type { BulkAction } from './BulkActionBar'
 import { groupsFor } from './ProjectTaskGroups'
 import { animateTableFold } from './animateTableFold'
 import { assignGroup, groupForRow, groupRoot, projectGroups, saveProjectGroups } from '#store/ProjectTaskGroups'
+import { WORK_TIME_REFRESH_MS } from '../../editing/checklistWorkTime'
 
 const TABLE_KEYS = ['Escape', 'ArrowDown', 'ArrowUp', 'j', 'k', 'Enter', 'e', 'Delete', 'Backspace']
 
@@ -30,6 +31,7 @@ export class TableView implements SubView {
   private state: TableState
   private pendingScrollTop: number | null = null
   private keyHandlers: KeymapEventHandler[]
+  private workTimeInterval: number | undefined
 
   constructor(
     private container: HTMLElement,
@@ -62,7 +64,8 @@ export class TableView implements SubView {
       resizeObserver: null,
       windowStart: -1,
       windowEnd: -1,
-      renderWindow: null
+      renderWindow: null,
+      runningWorkTimes: new Map()
     }
     this.keyHandlers = TABLE_KEYS.map((key) =>
       keyScope.register([], key, (e) => {
@@ -119,6 +122,7 @@ export class TableView implements SubView {
   }
 
   render(): void {
+    window.clearInterval(this.workTimeInterval)
     this.state.tableBody = null
     this.state.renderLinkedRow = undefined
     this.container.empty()
@@ -126,6 +130,13 @@ export class TableView implements SubView {
 
     const ctx = this.makeTableContext()
     renderTable(ctx)
+    if (ctx.columns.includes('time')) {
+      this.workTimeInterval = window.setInterval(() => {
+        for (const [cell, refresh] of this.state.runningWorkTimes) {
+          if (!cell.isConnected || !refresh()) this.state.runningWorkTimes.delete(cell)
+        }
+      }, WORK_TIME_REFRESH_MS)
+    }
     renderBulkActionBar({ ctx, onAction: safeAsync((a) => this.handleBulkAction(a)) })
 
     if (this.pendingScrollTop !== null) {
@@ -140,6 +151,8 @@ export class TableView implements SubView {
   }
 
   destroy(): void {
+    window.clearInterval(this.workTimeInterval)
+    this.state.runningWorkTimes.clear()
     for (const handler of this.keyHandlers) this.keyScope.unregister(handler)
     this.keyHandlers = []
     this.state.resizeObserver?.disconnect()

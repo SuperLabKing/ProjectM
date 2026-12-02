@@ -1,6 +1,6 @@
 import { ButtonComponent, Menu, Component, ItemView, MarkdownRenderer, WorkspaceLeaf } from 'obsidian'
 import type PMPlugin from '#main'
-import { addTabPageItems, refreshTabTitle } from '#ui/tab'
+import { addTabPageItems, PROJECT_OVERVIEW_ICON, refreshTabTitle } from '#ui/tab'
 import {
   type Project,
   type ResolvedProjectConfig,
@@ -68,7 +68,7 @@ export class ProjectOverviewView extends ItemView {
   constructor(leaf: WorkspaceLeaf, plugin: PMPlugin) {
     super(leaf)
     this.plugin = plugin
-    this.navigation = false
+    this.navigation = true
   }
 
   getViewType(): string {
@@ -78,7 +78,7 @@ export class ProjectOverviewView extends ItemView {
     return this.project?.title ?? t('common.project')
   }
   getIcon(): string {
-    return 'gauge'
+    return PROJECT_OVERVIEW_ICON
   }
 
   onPaneMenu(menu: Menu, source: string): void {
@@ -88,11 +88,12 @@ export class ProjectOverviewView extends ItemView {
     addTabPageItems(menu, this.plugin, this.leaf, project.filePath, ['tasks', 'edit', 'note'])
   }
 
-  async setState(state: ProjectOverviewState, result: unknown): Promise<void> {
+  async setState(state: ProjectOverviewState, result: import('obsidian').ViewStateResult): Promise<void> {
     const changed = state.filePath !== this.state.filePath
+    if (result && changed && this.state.filePath) result.history = true
     this.state = state
     if (changed || !this.project) await this.loadProject()
-    await super.setState(state, result as import('obsidian').ViewStateResult)
+    await super.setState(state, result)
   }
 
   getState(): ProjectOverviewState {
