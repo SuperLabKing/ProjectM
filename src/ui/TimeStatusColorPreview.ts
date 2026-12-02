@@ -2,6 +2,7 @@ import { t, type PMSettings, type TimeStatus } from '@dotpm/core'
 import { setIcon } from 'obsidian'
 import { workHistoryKinds } from '../views/gantt/workHistory'
 import { writeTimeStatusColor } from './timeStatusPalette'
+import { renderTimeStatusIcon } from './timeStatusIcons'
 
 type Palette = PMSettings['timeStatusColors']
 
@@ -43,6 +44,7 @@ export function renderTimeStatusColorPreview(parent: HTMLElement, palette: Palet
   const capsule = renderCard(t('settings.timeStatusColors.previewCapsule')).sample.createSpan()
 
   const picker = renderCard(t('settings.timeStatusColors.previewPicker'))
+  picker.sample.classList.add('pm-time-color-preview-picker', 'dotpm-dm-kind')
   const selected = picker.sample.createSpan('pm-time-color-preview-selected')
   selected.createSpan({ cls: 'dotpm-dm-kind-dot', attr: { 'aria-hidden': 'true' } })
   const label = selected.createSpan()
@@ -61,12 +63,12 @@ export function renderTimeStatusColorPreview(parent: HTMLElement, palette: Palet
     log.hidden = status === 'plan'
     agenda.hidden = status !== 'plan'
     row.dataset.historyKind = status
-    if (status !== 'plan') setIcon(badge, workHistoryKinds[status].icon)
+    if (status !== 'plan') renderTimeStatusIcon(badge, status)
     const kind = dateKinds[status]
     const name = t(status === 'plan' ? 'projectTimeline.plan' : status === 'start' ? 'columns.start' : workHistoryKinds[status].label)
     capsule.className = `pm-time pm-time--markdown pm-time--${kind} dotpm-time-compact`
     capsule.textContent = `${name} 11/25`
-    picker.sample.className = `pm-time-color-preview-sample pm-time-color-preview-picker pm-time--${kind}`
+    picker.sample.dataset.kind = kind
     label.textContent = name
   }
 

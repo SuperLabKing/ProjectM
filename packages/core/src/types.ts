@@ -387,12 +387,14 @@ export const DEFAULT_TIME_STATUS_COLORS = {
 
 export type TimeStatus = keyof typeof DEFAULT_TIME_STATUS_COLORS
 export type WorkHistoryStatus = Exclude<TimeStatus, 'plan'>
-export type TimeStatusColorPart = 'background' | 'symbol' | 'text' | 'border'
+export type TimeStatusColorPart = 'background' | 'capsuleBackground' | 'pickerBackground' | 'symbol' | 'text' | 'border'
 export type TimeStatusAppearance = Partial<Record<TimeStatusColorPart, string>> & {
   textSize?: number
   symbolSize?: number
-  textBold?: boolean
-  symbolBold?: boolean
+  textWeight?: number
+  textStrokeWidth?: number
+  symbolWidth?: number
+  symbolStrokeWidth?: number
   borderWidth?: number
 }
 

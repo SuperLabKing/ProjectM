@@ -745,7 +745,11 @@ export default class PMPlugin extends Plugin {
     if (value !== null && !change) return
     const palette = { ...this.settings.timeStatusColors }
     const parts = { ...palette[status], ...change }
-    if (value === null) delete parts[part]
+    if (value === null) {
+      delete parts[part]
+      if (part === 'textStrokeWidth') delete parts.textWeight
+      if (part === 'symbolStrokeWidth') delete parts.symbolWidth
+    }
     if (Object.keys(parts).length) palette[status] = parts
     else delete palette[status]
     this.settings.timeStatusColors = palette

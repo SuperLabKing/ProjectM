@@ -14,6 +14,7 @@ import {
 } from '@dotpm/core'
 import { safeAsync, type Popover } from '@dotpm/ui'
 import { openAgendaItem } from '../../ui/agendaNavigation'
+import { renderTimeStatusIcon } from '../../ui/timeStatusIcons'
 import type { SubView } from '../SubView'
 import { openWorkHistoryCalendar } from './WorkHistoryCalendar'
 import { attachWorkHistoryDetailResize } from './WorkHistoryDetailResize'
@@ -297,7 +298,7 @@ export class WorkHistoryView implements SubView {
     const badge = body.createSpan({ cls: 'pm-wh-kind', attr: { role: 'img', 'aria-label': status } })
     badge.style.setProperty('--pm-review-status', `var(--pm-time-${event.kind})`)
     badge.style.setProperty('--pm-review-status-ink', `var(--pm-time-${event.kind}-ink)`)
-    setIcon(badge, kind.icon)
+    renderTimeStatusIcon(badge, event.kind)
     setTooltip(badge, status)
     const content = body.createDiv()
     const title = content.createDiv('pm-wh-title')

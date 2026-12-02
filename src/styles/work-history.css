@@ -166,10 +166,14 @@
   box-shadow: inset 0 0 0 var(--dotpm-time-border-width, 0px) var(--dotpm-time-border-color, transparent);
 }
 .pm-wh-kind svg {
+  overflow: visible;
   width: calc(7px * var(--dotpm-time-symbol-scale, 1));
   height: calc(7px * var(--dotpm-time-symbol-scale, 1));
   stroke-width: var(--dotpm-time-symbol-stroke, 2.6);
 }
+.pm-wh-kind svg > * { vector-effect: var(--dotpm-time-symbol-vector-effect, none); }
+.pm-wh-kind .lucide-pause > rect { opacity: calc(1 - var(--pm-time-start-symbol-pixel-mode, 0)); }
+.pm-wh-kind .lucide-pause > path { opacity: var(--pm-time-start-symbol-pixel-mode, 0); }
 .pm-wh-kind svg:not(.lucide-pause) { stroke-width: var(--dotpm-time-symbol-stroke, 3.1); }
 .pm-wh-entry:is([data-history-kind='start'], [data-history-kind='hold']) .pm-wh-kind svg {
   width: calc(6px * var(--dotpm-time-symbol-scale, 1));
@@ -177,6 +181,10 @@
   fill: currentColor;
 }
 .pm-wh-entry[data-history-kind='start'] .pm-wh-kind svg { stroke-width: var(--dotpm-time-symbol-stroke, 1.5); }
+/* Optically center the asymmetric marks without shifting the circular badges. */
+.pm-wh-entry[data-history-kind='completion'] .pm-wh-kind svg { translate: -8% 2.5%; }
+.pm-wh-entry[data-history-kind='hold'] .pm-wh-kind svg { translate: 4% 0; }
+.pm-wh-entry[data-history-kind='cancellation'] .pm-wh-kind svg { translate: -8% 2%; }
 .pm-wh-source { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 2px; }
 .pm-wh-source-part { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .pm-wh-source-name { overflow-wrap: anywhere; }

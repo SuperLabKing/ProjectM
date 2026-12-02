@@ -38,7 +38,7 @@ import { AgendaWindowPicker, listAgendaWindows } from './ui/agendaWindowCapture'
 import { glassValue, type GlassField } from './ui/agendaGlass'
 import { renderProjectMasterUpdate } from './ui/ProjectMasterUpdate'
 import { workHistoryKinds } from './views/gantt/workHistory'
-import { resolveTimeStatusColors, timeStatuses, timeStatusColorParts, timeStatusSizeRange, timeStatusBorderRange } from './ui/timeStatusPalette'
+import { resolveTimeStatusColors, timeStatuses, timeStatusColorParts, timeStatusSizeRange, timeStatusBorderRange, timeStatusTextStrokeRange, timeStatusSymbolStrokeRange, legacyTextStroke, legacySymbolStroke } from './ui/timeStatusPalette'
 import { renderTimeStatusColorPreview } from './ui/TimeStatusColorPreview'
 
 export type { PMSettings }
@@ -918,11 +918,17 @@ export class PMSettingTab extends PluginSettingTab {
     showPreview: ReturnType<typeof renderTimeStatusColorPreview>
   ): void {
     const { settings } = this.plugin
+    const backgroundRow = group.createDiv('pm-time-color-option')
     const fields = timeStatusColorParts.map((part) => {
       const label = t(`settings.timeStatusColors.${part}`)
-      const field = group.createDiv('pm-time-color-option')
-      field.createSpan({ cls: 'pm-time-style-label', text: label })
+      const isTint = part === 'capsuleBackground' || part === 'pickerBackground'
+      const field = part === 'background' || isTint ? backgroundRow : group.createDiv('pm-time-color-option')
+      if (!isTint) field.createSpan({ cls: 'pm-time-style-label', text: label })
       const controls = field.createDiv('pm-time-color-option-controls')
+      if (isTint) {
+        controls.addClass('pm-time-tint-control')
+        controls.createSpan({ text: label })
+      }
       const input = controls.createEl('input', {
         type: 'color',
         attr: { 'aria-label': `${name} · ${label}`, 'data-pm-time-status-color': kind, 'data-color-part': part }
@@ -951,52 +957,106 @@ export class PMSettingTab extends PluginSettingTab {
         showSaved()
         input.focus()
       })
-      if (part !== 'background') {
+      if (part === 'text' || part === 'symbol' || part === 'border') {
         const isBorder = part === 'border'
-        const sizeKey = isBorder ? 'borderWidth' : part === 'text' ? 'textSize' : 'symbolSize'
-        const { min, max } = isBorder ? timeStatusBorderRange : timeStatusSizeRange
-        const sizing = field.createEl('label', { cls: 'pm-time-style-control' })
-        const sizeLabel = t(isBorder ? 'settings.timeStatusColors.width' : 'settings.timeStatusColors.size')
-        sizing.createSpan({ text: sizeLabel })
-        const size = sizing.createEl('input', {
-          type: 'number',
-          attr: { min: String(min), max: String(max), step: '1', 'aria-label': `${name} · ${label} · ${sizeLabel}` }
-        })
-        const placeholder = () => isBorder ? (settings.timeStatusColors[kind]?.border ? '1' : '0') : '100'
-        size.placeholder = placeholder()
-        size.value = String(settings.timeStatusColors[kind]?.[sizeKey] ?? '')
-        const read = () => size.value === '' ? null : size.valueAsNumber
-        size.addEventListener('focus', showSaved)
-        size.addEventListener('input', () => {
-          if (!size.validity.valid) return
+        const isText = part === 'text'
+        const previewNumber = (key: 'textSize' | 'symbolSize' | 'textStrokeWidth' | 'symbolStrokeWidth' | 'borderWidth', value: number | undefined) => {
           const palette = settings.timeStatusColors
-          showPreview(kind, { ...palette, [kind]: { ...palette[kind], [sizeKey]: read() ?? undefined } })
-        })
-        size.addEventListener('change', () => {
-          if (size.validity.valid) void this.plugin.setTimeStatusStyle(sizeKey, kind, read())
-          size.value = String(settings.timeStatusColors[kind]?.[sizeKey] ?? '')
-          showSaved()
-        })
-        if (isBorder) {
-          input.addEventListener('change', () => { size.placeholder = placeholder() })
-          reset.addEventListener('click', () => { size.placeholder = placeholder() })
+          showPreview(kind, { ...palette, [kind]: { ...palette[kind], [key]: value } })
         }
         if (!isBorder) {
-          const boldKey = part === 'text' ? 'textBold' : 'symbolBold'
-          const weight = field.createEl('label', { cls: 'pm-time-style-control' })
-          const weightLabel = t('settings.timeStatusColors.weight')
-          weight.createSpan({ text: weightLabel })
-          const control = weight.createEl('select', { attr: { 'aria-label': `${name} · ${label} · ${weightLabel}` } })
-          for (const option of ['default', 'regular', 'bold'] as const) {
-            control.createEl('option', { value: option, text: t(`settings.timeStatusColors.${option}`) })
-          }
-          const saved = settings.timeStatusColors[kind]?.[boldKey]
-          control.value = saved === undefined ? 'default' : saved ? 'bold' : 'regular'
-          control.addEventListener('focus', showSaved)
-          control.addEventListener('change', () => {
-            void this.plugin.setTimeStatusStyle(boldKey, kind, control.value === 'default' ? null : control.value === 'bold')
+          const sizeKey = isText ? 'textSize' : 'symbolSize'
+          const { min, max } = timeStatusSizeRange
+          const sizeLabel = t('settings.timeStatusColors.size')
+          const sizing = field.createEl('label', { cls: 'pm-time-style-control' })
+          sizing.createSpan({ text: sizeLabel })
+          const size = sizing.createEl('input', {
+            type: 'number',
+            attr: { min: String(min), max: String(max), step: '1', 'aria-label': `${name} · ${label} · ${sizeLabel}` }
+          })
+          size.placeholder = '100'
+          const readSize = () => size.value === '' ? null : size.valueAsNumber
+          const syncSize = () => { size.value = String(settings.timeStatusColors[kind]?.[sizeKey] ?? '') }
+          syncSize()
+          size.addEventListener('focus', showSaved)
+          size.addEventListener('input', () => {
+            if (size.validity.valid) previewNumber(sizeKey, readSize() ?? undefined)
+          })
+          size.addEventListener('change', () => {
+            if (size.validity.valid) void this.plugin.setTimeStatusStyle(sizeKey, kind, readSize())
+            syncSize()
             showSaved()
           })
+        }
+
+        const key = isBorder ? 'borderWidth' : isText ? 'textStrokeWidth' : 'symbolStrokeWidth'
+        const range = isBorder ? timeStatusBorderRange : isText ? timeStatusTextStrokeRange : timeStatusSymbolStrokeRange
+        const legacyValue = () => {
+          const appearance = settings.timeStatusColors[kind]
+          if (isBorder) return undefined
+          if (isText) return appearance?.textWeight === undefined ? undefined : legacyTextStroke(appearance.textWeight)
+          if (appearance?.symbolWidth === undefined) return undefined
+          return legacySymbolStroke(kind, appearance.symbolWidth, appearance.symbolSize)
+        }
+        const defaultPosition = () => {
+          const appearance = settings.timeStatusColors[kind]
+          if (isBorder) return appearance?.border ? 1 : 0
+          if (isText) return 0
+          return legacySymbolStroke(kind, undefined, appearance?.symbolSize)
+        }
+        const fieldLabel = t(isBorder ? 'settings.timeStatusColors.width' : isText ? 'settings.timeStatusColors.stroke' : 'settings.timeStatusColors.symbolWidth')
+        const defaultLabel = t('settings.timeStatusColors.default')
+        const wrapper = field.createDiv('pm-time-style-slider')
+        wrapper.createSpan({ text: fieldLabel })
+        const slider = wrapper.createEl('input', {
+          type: 'range',
+          attr: {
+            min: String(range.min),
+            max: String(range.max),
+            step: String(range.step),
+            'aria-label': `${name} · ${label} · ${fieldLabel}`
+          }
+        })
+        const valueLabel = wrapper.createSpan({ cls: 'pm-time-style-slider-value', attr: { 'aria-hidden': 'true' } })
+        const restoreLabel = t('settings.timeStatusColors.resetValue', { field: fieldLabel })
+        const restore = wrapper.createEl('button', {
+          cls: 'clickable-icon pm-time-style-slider-reset',
+          attr: { type: 'button', 'aria-label': restoreLabel, title: restoreLabel }
+        })
+        setIcon(restore, 'rotate-ccw')
+        const showValue = (value: number | undefined) => {
+          const display = value === undefined
+            ? defaultLabel
+            : isBorder ? String(value) : `${Number(value.toFixed(2))} px`
+          valueLabel.textContent = display
+          slider.setAttribute('aria-valuetext', display)
+        }
+        const syncSlider = () => {
+          const value = settings.timeStatusColors[kind]?.[key] ?? legacyValue()
+          slider.value = String(value ?? defaultPosition())
+          showValue(value)
+          restore.hidden = value === undefined
+        }
+        syncSlider()
+        slider.addEventListener('input', () => {
+          showValue(slider.valueAsNumber)
+          previewNumber(key, slider.valueAsNumber)
+        })
+        slider.addEventListener('change', () => {
+          void this.plugin.setTimeStatusStyle(key, kind, slider.valueAsNumber)
+          syncSlider()
+          showSaved()
+        })
+        restore.addEventListener('click', () => {
+          void this.plugin.setTimeStatusStyle(key, kind, null)
+          syncSlider()
+          showSaved()
+          slider.focus()
+        })
+        if (isBorder) {
+          wrapper.addClass('pm-time-border-width')
+          input.addEventListener('change', syncSlider)
+          reset.addEventListener('click', syncSlider)
         }
       }
       return { part, input, reset }
@@ -1005,8 +1065,12 @@ export class PMSettingTab extends PluginSettingTab {
       const colors = resolveTimeStatusColors(settings.timeStatusColors, kind)
       const themeText = group.ownerDocument.body.classList.contains('theme-dark') ? '#ebebeb' : '#222222'
       for (const { part, input, reset } of fields) {
-        input.value = colors[part] ?? themeText
+        const isTint = part === 'capsuleBackground' || part === 'pickerBackground'
+        input.value = colors[part] ?? (isTint ? colors.background : themeText)
         reset.hidden = !settings.timeStatusColors[kind]?.[part]
+        if (isTint) input.title = reset.hidden
+          ? t('settings.timeStatusColors.inheritedBackground', { field: t(`settings.timeStatusColors.${part}`) })
+          : ''
       }
     }
     sync()

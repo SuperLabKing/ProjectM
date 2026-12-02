@@ -318,6 +318,8 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
 .dotpm-dm-pop[data-edit-kind="plan"],
 .dotpm-dm-kind[data-kind="plan"] {
   --dotpm-time-color: var(--pm-time-plan);
+  --dotpm-time-capsule-bg: var(--pm-time-plan-capsule-bg);
+  --dotpm-time-picker-bg: var(--pm-time-plan-picker-bg);
   --dotpm-time-dot: var(--pm-time-plan-dot);
   --dotpm-time-text: var(--pm-time-plan-text);
   --dotpm-time-solid-text: var(--pm-time-plan-solid-text);
@@ -326,6 +328,7 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   --dotpm-time-text-stroke: var(--pm-time-plan-text-stroke);
   --dotpm-time-symbol-scale: var(--pm-time-plan-symbol-scale);
   --dotpm-time-symbol-stroke: var(--pm-time-plan-symbol-stroke);
+  --dotpm-time-symbol-vector-effect: var(--pm-time-plan-symbol-vector-effect);
   --dotpm-time-symbol-ring: var(--pm-time-plan-symbol-ring);
   --dotpm-time-border-color: var(--pm-time-plan-border-color);
   --dotpm-time-border-width: var(--pm-time-plan-border-width);
@@ -336,6 +339,8 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
 .dotpm-dm-kind[data-kind="start"],
 .pm-wh-entry[data-history-kind="start"] {
   --dotpm-time-color: var(--pm-time-start);
+  --dotpm-time-capsule-bg: var(--pm-time-start-capsule-bg);
+  --dotpm-time-picker-bg: var(--pm-time-start-picker-bg);
   --dotpm-time-dot: var(--pm-time-start-dot);
   --dotpm-time-text: var(--pm-time-start-text);
   --dotpm-time-solid-text: var(--pm-time-start-solid-text);
@@ -344,6 +349,7 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   --dotpm-time-text-stroke: var(--pm-time-start-text-stroke);
   --dotpm-time-symbol-scale: var(--pm-time-start-symbol-scale);
   --dotpm-time-symbol-stroke: var(--pm-time-start-symbol-stroke);
+  --dotpm-time-symbol-vector-effect: var(--pm-time-start-symbol-vector-effect);
   --dotpm-time-symbol-ring: var(--pm-time-start-symbol-ring);
   --dotpm-time-border-color: var(--pm-time-start-border-color);
   --dotpm-time-border-width: var(--pm-time-start-border-width);
@@ -354,6 +360,8 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
 .dotpm-dm-kind[data-kind="done"],
 .pm-wh-entry[data-history-kind="completion"] {
   --dotpm-time-color: var(--pm-time-completion);
+  --dotpm-time-capsule-bg: var(--pm-time-completion-capsule-bg);
+  --dotpm-time-picker-bg: var(--pm-time-completion-picker-bg);
   --dotpm-time-dot: var(--pm-time-completion-dot);
   --dotpm-time-text: var(--pm-time-completion-text);
   --dotpm-time-solid-text: var(--pm-time-completion-solid-text);
@@ -362,6 +370,7 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   --dotpm-time-text-stroke: var(--pm-time-completion-text-stroke);
   --dotpm-time-symbol-scale: var(--pm-time-completion-symbol-scale);
   --dotpm-time-symbol-stroke: var(--pm-time-completion-symbol-stroke);
+  --dotpm-time-symbol-vector-effect: var(--pm-time-completion-symbol-vector-effect);
   --dotpm-time-symbol-ring: var(--pm-time-completion-symbol-ring);
   --dotpm-time-border-color: var(--pm-time-completion-border-color);
   --dotpm-time-border-width: var(--pm-time-completion-border-width);
@@ -372,6 +381,8 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
 .dotpm-dm-kind[data-kind="hold"],
 .pm-wh-entry[data-history-kind="hold"] {
   --dotpm-time-color: var(--pm-time-hold);
+  --dotpm-time-capsule-bg: var(--pm-time-hold-capsule-bg);
+  --dotpm-time-picker-bg: var(--pm-time-hold-picker-bg);
   --dotpm-time-dot: var(--pm-time-hold-dot);
   --dotpm-time-text: var(--pm-time-hold-text);
   --dotpm-time-solid-text: var(--pm-time-hold-solid-text);
@@ -380,6 +391,7 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   --dotpm-time-text-stroke: var(--pm-time-hold-text-stroke);
   --dotpm-time-symbol-scale: var(--pm-time-hold-symbol-scale);
   --dotpm-time-symbol-stroke: var(--pm-time-hold-symbol-stroke);
+  --dotpm-time-symbol-vector-effect: var(--pm-time-hold-symbol-vector-effect);
   --dotpm-time-symbol-ring: var(--pm-time-hold-symbol-ring);
   --dotpm-time-border-color: var(--pm-time-hold-border-color);
   --dotpm-time-border-width: var(--pm-time-hold-border-width);
@@ -390,6 +402,8 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
 .dotpm-dm-kind[data-kind="cancel"],
 .pm-wh-entry[data-history-kind="cancellation"] {
   --dotpm-time-color: var(--pm-time-cancellation);
+  --dotpm-time-capsule-bg: var(--pm-time-cancellation-capsule-bg);
+  --dotpm-time-picker-bg: var(--pm-time-cancellation-picker-bg);
   --dotpm-time-dot: var(--pm-time-cancellation-dot);
   --dotpm-time-text: var(--pm-time-cancellation-text);
   --dotpm-time-solid-text: var(--pm-time-cancellation-solid-text);
@@ -398,6 +412,7 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   --dotpm-time-text-stroke: var(--pm-time-cancellation-text-stroke);
   --dotpm-time-symbol-scale: var(--pm-time-cancellation-symbol-scale);
   --dotpm-time-symbol-stroke: var(--pm-time-cancellation-symbol-stroke);
+  --dotpm-time-symbol-vector-effect: var(--pm-time-cancellation-symbol-vector-effect);
   --dotpm-time-symbol-ring: var(--pm-time-cancellation-symbol-ring);
   --dotpm-time-border-color: var(--pm-time-cancellation-border-color);
   --dotpm-time-border-width: var(--pm-time-cancellation-border-width);
@@ -413,7 +428,7 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   font-variant-numeric:tabular-nums;
   letter-spacing:.01em;
   line-height:1.5;
-  background:color-mix(in srgb,var(--dotpm-time-color) 20%,transparent);
+  background:var(--dotpm-time-capsule-bg, color-mix(in srgb,var(--dotpm-time-color) 20%,transparent));
   color:var(--dotpm-time-text, var(--text-normal));
   box-shadow: inset 0 0 0 var(--dotpm-time-border-width, 0px) var(--dotpm-time-border-color, transparent);
 }
@@ -641,19 +656,19 @@ body.dotpm-high-contrast-palette {
   }
 
   :is(.pm-time--plan, .task-time-badge[data-time-state="plan"], .ctt-time[data-time-state="plan"], .dataview-time-badge[data-time-state="plan"]) {
-    background-color: color-mix(in srgb, var(--pm-time-plan) 16%, transparent) !important;
+    background-color: var(--pm-time-plan-capsule-bg, color-mix(in srgb, var(--pm-time-plan) 16%, transparent)) !important;
   }
   :is(.pm-time--start, .task-time-badge[data-time-state="start"], .ctt-time[data-time-state="start"], .dataview-time-badge[data-time-state="start"]) {
-    background-color: color-mix(in srgb, var(--pm-time-start) 16%, transparent) !important;
+    background-color: var(--pm-time-start-capsule-bg, color-mix(in srgb, var(--pm-time-start) 16%, transparent)) !important;
   }
   :is(.pm-time--done, .task-time-badge[data-time-state="done"], .ctt-time[data-time-state="done"], .dataview-time-badge[data-time-state="done"]) {
-    background-color: color-mix(in srgb, var(--pm-time-completion) 16%, transparent) !important;
+    background-color: var(--pm-time-completion-capsule-bg, color-mix(in srgb, var(--pm-time-completion) 16%, transparent)) !important;
   }
   :is(.pm-time--hold, .task-time-badge[data-time-state="hold"], .ctt-time[data-time-state="hold"], .dataview-time-badge[data-time-state="hold"]) {
-    background-color: color-mix(in srgb, var(--pm-time-hold) 16%, transparent) !important;
+    background-color: var(--pm-time-hold-capsule-bg, color-mix(in srgb, var(--pm-time-hold) 16%, transparent)) !important;
   }
   :is(.pm-time--cancel, .task-time-badge[data-time-state="cancel"], .ctt-time[data-time-state="cancel"], .dataview-time-badge[data-time-state="cancel"]) {
-    background-color: color-mix(in srgb, var(--pm-time-cancellation) 16%, transparent) !important;
+    background-color: var(--pm-time-cancellation-capsule-bg, color-mix(in srgb, var(--pm-time-cancellation) 16%, transparent)) !important;
   }
 }
 
@@ -920,7 +935,7 @@ button.dotpm-dm-clear[hidden] { display:none; }
 }
 .dotpm-dm-pop button.dotpm-dm-kind:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 .dotpm-dm-pop button.dotpm-dm-kind[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--kind-color) 12%, var(--background-primary));
+  background: var(--dotpm-time-picker-bg, color-mix(in srgb, var(--kind-color) 12%, var(--background-primary)));
   color: var(--dotpm-time-text, var(--text-normal));
   font-weight: var(--dotpm-time-font-weight, 600);
   box-shadow: inset 0 0 0 var(--dotpm-time-border-width, 0px) var(--dotpm-time-border-color, transparent);

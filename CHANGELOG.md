@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.21] - 2026-12-02
+
+- Center the symbols inside the circular Work review badges and their settings previews.
+- Set date pill fills and selected date picker fills independently per status. Both inherit the existing status tint by default.
+- Adjust border width, text outline width, and symbol stroke width with pixel sliders and live previews. Existing styles retain their appearance until customized.
+
 ## [0.0.20] - 2026-12-02
 
 - Customize the background, text, symbol, and border for each of the five time statuses. Text and symbols have independent size and weight controls, and borders can be set to zero.
