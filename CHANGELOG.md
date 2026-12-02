@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.20] - 2026-12-02
+
+- Customize the background, text, symbol, and border for each of the five time statuses. Text and symbols have independent size and weight controls, and borders can be set to zero.
+- Keep existing colors and default styling when size, weight, or border has not been customized.
+- Switch between statuses in a compact settings page and preview changes in Work review, date pills, and the date picker. The explicit bold option uses heavier text and symbol strokes.
+
 ## [0.0.19] - 2026-12-02
 
 - Put the task summary below the title and arrange sidebar properties in a responsive grid. Move start date and subtasks into More properties.

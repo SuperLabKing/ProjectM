@@ -168,7 +168,13 @@
   background: var(--interactive-accent);
   opacity: .6;
 }
-.pm-tl-mark { position: absolute; border-radius: 4px; top: 15px; height: 9px; }
+.pm-tl-mark {
+  position: absolute;
+  border-radius: 4px;
+  top: 15px;
+  height: 9px;
+  box-shadow: inset 0 0 0 var(--pm-tl-border-width, 0px) var(--pm-tl-border-color, transparent);
+}
 .pm-tl-plan { background: var(--pm-tl-plan); }
 .pm-tl-actual { background: var(--pm-tl-actual); }
 .pm-project-timeline[data-mode='compare'] .pm-tl-plan { top: 10px; }

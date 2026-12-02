@@ -3,6 +3,7 @@ import type { SettingDefinitionItem, SettingDefinitionPage } from 'obsidian'
 import type PMPlugin from './main'
 import {
   type PMSettings,
+  type TimeStatus,
   type AgendaNoticeEdge,
   AGENDA_GLASS_PARAMS,
   AGENDA_SOURCE_FILTERS,
@@ -37,7 +38,7 @@ import { AgendaWindowPicker, listAgendaWindows } from './ui/agendaWindowCapture'
 import { glassValue, type GlassField } from './ui/agendaGlass'
 import { renderProjectMasterUpdate } from './ui/ProjectMasterUpdate'
 import { workHistoryKinds } from './views/gantt/workHistory'
-import { resolveTimeStatusColors, timeStatuses, timeStatusColorParts } from './ui/timeStatusPalette'
+import { resolveTimeStatusColors, timeStatuses, timeStatusColorParts, timeStatusSizeRange, timeStatusBorderRange } from './ui/timeStatusPalette'
 import { renderTimeStatusColorPreview } from './ui/TimeStatusColorPreview'
 
 export type { PMSettings }
@@ -868,74 +869,147 @@ export class PMSettingTab extends PluginSettingTab {
   }
 
   private timeStatusColorsPage(): SettingDefinitionPage {
-    let showPreview: ReturnType<typeof renderTimeStatusColorPreview> | undefined
-    const previewItem = {
-      name: t('settings.timeStatusColors.preview'),
-      render: (setting: Setting) => {
-        setting.settingEl.addClass('pm-time-color-preview-setting')
-        showPreview = renderTimeStatusColorPreview(setting.controlEl, this.plugin.settings.timeStatusColors)
-      }
-    }
-    const colorItems = timeStatuses.map((kind) => {
-      const name = t(kind === 'plan' ? 'projectTimeline.plan' : kind === 'start' ? 'settings.timeStatusColors.start' : workHistoryKinds[kind].label)
-      return {
-        name,
-        render: (setting: Setting) => {
-          const { settings } = this.plugin
-          const group = setting.controlEl.createDiv('pm-time-color-options')
-          const fields = timeStatusColorParts.map((part) => {
-            const label = t(`settings.timeStatusColors.${part}`)
-            const field = group.createDiv('pm-time-color-option')
-            field.createSpan({ text: label })
-            const controls = field.createDiv('pm-time-color-option-controls')
-            const input = controls.createEl('input', {
-              type: 'color',
-              attr: { 'aria-label': `${name} · ${label}`, 'data-pm-time-status-color': kind, 'data-color-part': part }
-            })
-            const resetLabel = t('settings.timeStatusColors.reset', { field: label })
-            const reset = controls.createEl('button', {
-              cls: 'clickable-icon pm-time-color-reset',
-              attr: { type: 'button', 'aria-label': resetLabel, title: resetLabel }
-            })
-            setIcon(reset, 'rotate-ccw')
-            const showSaved = () => showPreview?.(kind, settings.timeStatusColors)
-            input.addEventListener('focus', showSaved)
-            input.addEventListener('blur', showSaved)
-            input.addEventListener('input', () => {
-              const palette = settings.timeStatusColors
-              showPreview?.(kind, { ...palette, [kind]: { ...palette[kind], [part]: input.value } })
-            })
-            input.addEventListener('change', () => {
-              void this.plugin.setTimeStatusColor(kind, part, input.value)
-              sync()
-              showSaved()
-            })
-            reset.addEventListener('click', () => {
-              void this.plugin.setTimeStatusColor(kind, part, null)
-              sync()
-              showSaved()
-              input.focus()
-            })
-            return { part, input, reset }
-          })
-          const sync = () => {
-            const colors = resolveTimeStatusColors(settings.timeStatusColors, kind)
-            const themeText = group.ownerDocument.body.classList.contains('theme-dark') ? '#ebebeb' : '#222222'
-            for (const { part, input, reset } of fields) {
-              input.value = colors[part] ?? themeText
-              reset.hidden = !settings.timeStatusColors[kind]?.[part]
-            }
-          }
-          sync()
-        }
-      }
-    })
+    const nameOf = (kind: TimeStatus) =>
+      t(kind === 'plan' ? 'projectTimeline.plan' : kind === 'start' ? 'settings.timeStatusColors.start' : workHistoryKinds[kind].label)
     return {
       type: 'page',
       name: t('settings.timeStatusColors.name'),
       desc: t('settings.timeStatusColors.desc'),
-      items: [previewItem, ...colorItems]
+      items: [{
+        name: t('settings.timeStatusColors.preview'),
+        render: (setting) => {
+          setting.settingEl.addClass('pm-time-style-setting')
+          const { controlEl } = setting
+          const tabs = controlEl.createDiv({ cls: 'pm-time-style-tabs', attr: {
+            role: 'group', 'aria-label': t('settings.timeStatusColors.name')
+          } })
+          const buttons = timeStatuses.map((kind) => {
+            const button = tabs.createEl('button', { attr: { type: 'button', 'aria-pressed': 'false' } })
+            const dot = button.createSpan({ cls: 'pm-time-style-dot', attr: { 'aria-hidden': 'true' } })
+            button.createSpan({ text: nameOf(kind) })
+            button.addEventListener('click', () => select(kind))
+            return { kind, button, dot }
+          })
+          controlEl.createDiv({ cls: 'pm-time-style-preview-label', text: t('settings.timeStatusColors.preview') })
+          const preview = renderTimeStatusColorPreview(controlEl, this.plugin.settings.timeStatusColors)
+          const fields = controlEl.createDiv('pm-time-color-options')
+          const showPreview: typeof preview = (kind, colors) => {
+            preview(kind, colors)
+            for (const entry of buttons) {
+              entry.dot.style.backgroundColor = resolveTimeStatusColors(colors, entry.kind).background
+            }
+          }
+          const select = (kind: TimeStatus) => {
+            for (const entry of buttons) entry.button.setAttribute('aria-pressed', String(entry.kind === kind))
+            showPreview(kind, this.plugin.settings.timeStatusColors)
+            fields.empty()
+            this.renderTimeStatusFields(fields, kind, nameOf(kind), showPreview)
+          }
+          select('completion')
+        }
+      }]
     }
+  }
+
+  private renderTimeStatusFields(
+    group: HTMLElement,
+    kind: TimeStatus,
+    name: string,
+    showPreview: ReturnType<typeof renderTimeStatusColorPreview>
+  ): void {
+    const { settings } = this.plugin
+    const fields = timeStatusColorParts.map((part) => {
+      const label = t(`settings.timeStatusColors.${part}`)
+      const field = group.createDiv('pm-time-color-option')
+      field.createSpan({ cls: 'pm-time-style-label', text: label })
+      const controls = field.createDiv('pm-time-color-option-controls')
+      const input = controls.createEl('input', {
+        type: 'color',
+        attr: { 'aria-label': `${name} · ${label}`, 'data-pm-time-status-color': kind, 'data-color-part': part }
+      })
+      const resetLabel = t('settings.timeStatusColors.reset', { field: label })
+      const reset = controls.createEl('button', {
+        cls: 'clickable-icon pm-time-color-reset',
+        attr: { type: 'button', 'aria-label': resetLabel, title: resetLabel }
+      })
+      setIcon(reset, 'rotate-ccw')
+      const showSaved = () => showPreview(kind, settings.timeStatusColors)
+      input.addEventListener('focus', showSaved)
+      input.addEventListener('blur', showSaved)
+      input.addEventListener('input', () => {
+        const palette = settings.timeStatusColors
+        showPreview(kind, { ...palette, [kind]: { ...palette[kind], [part]: input.value } })
+      })
+      input.addEventListener('change', () => {
+        void this.plugin.setTimeStatusStyle(part, kind, input.value)
+        sync()
+        showSaved()
+      })
+      reset.addEventListener('click', () => {
+        void this.plugin.setTimeStatusStyle(part, kind, null)
+        sync()
+        showSaved()
+        input.focus()
+      })
+      if (part !== 'background') {
+        const isBorder = part === 'border'
+        const sizeKey = isBorder ? 'borderWidth' : part === 'text' ? 'textSize' : 'symbolSize'
+        const { min, max } = isBorder ? timeStatusBorderRange : timeStatusSizeRange
+        const sizing = field.createEl('label', { cls: 'pm-time-style-control' })
+        const sizeLabel = t(isBorder ? 'settings.timeStatusColors.width' : 'settings.timeStatusColors.size')
+        sizing.createSpan({ text: sizeLabel })
+        const size = sizing.createEl('input', {
+          type: 'number',
+          attr: { min: String(min), max: String(max), step: '1', 'aria-label': `${name} · ${label} · ${sizeLabel}` }
+        })
+        const placeholder = () => isBorder ? (settings.timeStatusColors[kind]?.border ? '1' : '0') : '100'
+        size.placeholder = placeholder()
+        size.value = String(settings.timeStatusColors[kind]?.[sizeKey] ?? '')
+        const read = () => size.value === '' ? null : size.valueAsNumber
+        size.addEventListener('focus', showSaved)
+        size.addEventListener('input', () => {
+          if (!size.validity.valid) return
+          const palette = settings.timeStatusColors
+          showPreview(kind, { ...palette, [kind]: { ...palette[kind], [sizeKey]: read() ?? undefined } })
+        })
+        size.addEventListener('change', () => {
+          if (size.validity.valid) void this.plugin.setTimeStatusStyle(sizeKey, kind, read())
+          size.value = String(settings.timeStatusColors[kind]?.[sizeKey] ?? '')
+          showSaved()
+        })
+        if (isBorder) {
+          input.addEventListener('change', () => { size.placeholder = placeholder() })
+          reset.addEventListener('click', () => { size.placeholder = placeholder() })
+        }
+        if (!isBorder) {
+          const boldKey = part === 'text' ? 'textBold' : 'symbolBold'
+          const weight = field.createEl('label', { cls: 'pm-time-style-control' })
+          const weightLabel = t('settings.timeStatusColors.weight')
+          weight.createSpan({ text: weightLabel })
+          const control = weight.createEl('select', { attr: { 'aria-label': `${name} · ${label} · ${weightLabel}` } })
+          for (const option of ['default', 'regular', 'bold'] as const) {
+            control.createEl('option', { value: option, text: t(`settings.timeStatusColors.${option}`) })
+          }
+          const saved = settings.timeStatusColors[kind]?.[boldKey]
+          control.value = saved === undefined ? 'default' : saved ? 'bold' : 'regular'
+          control.addEventListener('focus', showSaved)
+          control.addEventListener('change', () => {
+            void this.plugin.setTimeStatusStyle(boldKey, kind, control.value === 'default' ? null : control.value === 'bold')
+            showSaved()
+          })
+        }
+      }
+      return { part, input, reset }
+    })
+    const sync = () => {
+      const colors = resolveTimeStatusColors(settings.timeStatusColors, kind)
+      const themeText = group.ownerDocument.body.classList.contains('theme-dark') ? '#ebebeb' : '#222222'
+      for (const { part, input, reset } of fields) {
+        input.value = colors[part] ?? themeText
+        reset.hidden = !settings.timeStatusColors[kind]?.[part]
+      }
+    }
+    sync()
   }
 
   private excludedFoldersPage(): SettingDefinitionPage {

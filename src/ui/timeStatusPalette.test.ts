@@ -5,6 +5,30 @@ import { DEFAULT_TIME_STATUS_COLORS } from '@dotpm/core'
 import { normalizeTimeStatusColors, resolveTimeStatusColors, writeTimeStatusPalette } from './timeStatusPalette'
 
 describe('time status palette', () => {
+  it('preserves valid appearance options and clears the published styles', () => {
+    const palette = normalizeTimeStatusColors({
+      completion: { background: '#123', textBold: false, textSize: 130, symbolBold: true, symbolSize: 125, border: '#abc', borderWidth: 2 },
+      plan: { textSize: 151, symbolSize: '120', borderWidth: -1 },
+      start: { textBold: true }
+    })
+    expect(palette.plan).toBeUndefined()
+    const doc = document.implementation.createHTMLDocument()
+    const style = doc.documentElement.style
+    writeTimeStatusPalette(doc, palette)
+    expect(style.getPropertyValue('--pm-time-completion-font-weight')).toBe('400')
+    expect(style.getPropertyValue('--pm-time-start-font-weight')).toBe('900')
+    expect(style.getPropertyValue('--pm-time-start-text-stroke')).toBe('.32px')
+    expect(style.getPropertyValue('--pm-time-completion-symbol-stroke')).toBe('5')
+    expect(style.getPropertyValue('--pm-time-completion-text-scale')).toBe('1.3')
+    expect(style.getPropertyValue('--pm-time-completion-symbol-scale')).toBe('1.25')
+    expect(decodeURIComponent(style.getPropertyValue('--pm-time-completion-glyph'))).toContain('scale(1.25)')
+    expect(style.getPropertyValue('--pm-time-completion-border-color')).toBe('#aabbcc')
+    expect(style.getPropertyValue('--pm-time-completion-border-width')).toBe('2px')
+    writeTimeStatusPalette(doc)
+    expect(style.getPropertyValue('--pm-time-completion-text-scale')).toBe('')
+    expect(style.getPropertyValue('--pm-time-completion-border-width')).toBe('')
+  })
+
   it('preserves legacy review colors and prioritizes valid values from the shared palette', () => {
     const colors = normalizeTimeStatusColors(
       { start: '#abc', hold: { background: 'invalid', symbol: '#123456', text: '#fee' } },

@@ -387,7 +387,14 @@ export const DEFAULT_TIME_STATUS_COLORS = {
 
 export type TimeStatus = keyof typeof DEFAULT_TIME_STATUS_COLORS
 export type WorkHistoryStatus = Exclude<TimeStatus, 'plan'>
-export type TimeStatusColorPart = 'background' | 'symbol' | 'text'
+export type TimeStatusColorPart = 'background' | 'symbol' | 'text' | 'border'
+export type TimeStatusAppearance = Partial<Record<TimeStatusColorPart, string>> & {
+  textSize?: number
+  symbolSize?: number
+  textBold?: boolean
+  symbolBold?: boolean
+  borderWidth?: number
+}
 
 export interface PMSettings {
   /** Where new projects are created. Projects are discovered vault-wide, wherever they live. */
@@ -432,7 +439,7 @@ export interface PMSettings {
   saveTaskOnClose: boolean
   taskEditorSurface: 'modal' | 'tab' | 'panel'
   projectTimelineLayout: 'drilldown' | 'nested'
-  timeStatusColors: Partial<Record<TimeStatus, Partial<Record<TimeStatusColorPart, string>>>>
+  timeStatusColors: Partial<Record<TimeStatus, TimeStatusAppearance>>
   editingEnhancements?: Record<string, unknown>
   /** Key shortcut to create or save tasks and projects. */
   editorSaveModifier: 'Shift' | 'Mod'

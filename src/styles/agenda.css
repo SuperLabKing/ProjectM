@@ -127,27 +127,58 @@
 
 .pm-agenda-status-dot {
   display: block;
-  width: 5px;
-  height: 5px;
+  flex: none;
+  width: calc(5px * var(--dotpm-time-symbol-scale, 1));
+  height: calc(5px * var(--dotpm-time-symbol-scale, 1));
   border-radius: 50%;
   background: var(--text-muted);
+  box-shadow: 0 0 0 var(--dotpm-time-symbol-ring, 0px) currentColor,
+    0 0 0 calc(var(--dotpm-time-symbol-ring, 0px) + var(--dotpm-time-border-width, 0px)) var(--dotpm-time-border-color, transparent);
 }
 
 .pm-agenda-status-dot[data-status-tone='todo'] {
   background: var(--pm-time-plan-dot);
+  --dotpm-time-symbol-scale: var(--pm-time-plan-symbol-scale);
+  --dotpm-time-symbol-ring: var(--pm-time-plan-symbol-ring);
+  --dotpm-time-border-color: var(--pm-time-plan-border-color);
+  --dotpm-time-border-width: var(--pm-time-plan-border-width);
 }
 
 .pm-agenda-status-dot[data-status-tone='active'] {
   background: var(--pm-time-start-dot);
+  --dotpm-time-symbol-scale: var(--pm-time-start-symbol-scale);
+  --dotpm-time-symbol-ring: var(--pm-time-start-symbol-ring);
+  --dotpm-time-border-color: var(--pm-time-start-border-color);
+  --dotpm-time-border-width: var(--pm-time-start-border-width);
 }
 
 .pm-agenda-status-dot[data-status-tone='held'] {
   background: var(--pm-time-hold-dot);
+  --dotpm-time-symbol-scale: var(--pm-time-hold-symbol-scale);
+  --dotpm-time-symbol-ring: var(--pm-time-hold-symbol-ring);
+  --dotpm-time-border-color: var(--pm-time-hold-border-color);
+  --dotpm-time-border-width: var(--pm-time-hold-border-width);
 }
 
-.pm-agenda-row:has([data-status-tone='todo']) { --pm-agenda-entry-text: var(--pm-time-plan-text); }
-.pm-agenda-row:has([data-status-tone='active']) { --pm-agenda-entry-text: var(--pm-time-start-text); }
-.pm-agenda-row:has([data-status-tone='held']) { --pm-agenda-entry-text: var(--pm-time-hold-text); }
+.pm-agenda-row:has([data-status-tone='todo']),
+.pm-time-color-preview-agenda {
+  --pm-agenda-entry-text: var(--pm-time-plan-text);
+  --pm-agenda-text-scale: var(--pm-time-plan-text-scale);
+  --pm-agenda-font-weight: var(--pm-time-plan-font-weight);
+  --pm-agenda-text-stroke: var(--pm-time-plan-text-stroke);
+}
+.pm-agenda-row:has([data-status-tone='active']) {
+  --pm-agenda-entry-text: var(--pm-time-start-text);
+  --pm-agenda-text-scale: var(--pm-time-start-text-scale);
+  --pm-agenda-font-weight: var(--pm-time-start-font-weight);
+  --pm-agenda-text-stroke: var(--pm-time-start-text-stroke);
+}
+.pm-agenda-row:has([data-status-tone='held']) {
+  --pm-agenda-entry-text: var(--pm-time-hold-text);
+  --pm-agenda-text-scale: var(--pm-time-hold-text-scale);
+  --pm-agenda-font-weight: var(--pm-time-hold-font-weight);
+  --pm-agenda-text-stroke: var(--pm-time-hold-text-stroke);
+}
 .pm-agenda-row :is(.pm-agenda-row-status, .pm-agenda-dates) {
   color: var(--pm-agenda-entry-text, var(--text-muted));
 }
@@ -158,6 +189,12 @@
 .pm-agenda-preview-meta {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller, 11px);
+}
+.pm-agenda-row :is(.pm-agenda-row-status, .pm-agenda-dates),
+.pm-time-color-preview-agenda-time {
+  font-size: calc(var(--font-ui-smaller, 11px) * var(--pm-agenda-text-scale, 1));
+  font-weight: var(--pm-agenda-font-weight, inherit);
+  -webkit-text-stroke-width: var(--pm-agenda-text-stroke, 0px);
 }
 
 .pm-agenda-row-status {

@@ -321,46 +321,91 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   --dotpm-time-dot: var(--pm-time-plan-dot);
   --dotpm-time-text: var(--pm-time-plan-text);
   --dotpm-time-solid-text: var(--pm-time-plan-solid-text);
+  --dotpm-time-text-scale: var(--pm-time-plan-text-scale);
+  --dotpm-time-font-weight: var(--pm-time-plan-font-weight);
+  --dotpm-time-text-stroke: var(--pm-time-plan-text-stroke);
+  --dotpm-time-symbol-scale: var(--pm-time-plan-symbol-scale);
+  --dotpm-time-symbol-stroke: var(--pm-time-plan-symbol-stroke);
+  --dotpm-time-symbol-ring: var(--pm-time-plan-symbol-ring);
+  --dotpm-time-border-color: var(--pm-time-plan-border-color);
+  --dotpm-time-border-width: var(--pm-time-plan-border-width);
 }
 .pm-time--start,
 .dotpm-time-detail[data-time-state="start"],
 .dotpm-dm-pop[data-edit-kind="start"],
-.dotpm-dm-kind[data-kind="start"] {
+.dotpm-dm-kind[data-kind="start"],
+.pm-wh-entry[data-history-kind="start"] {
   --dotpm-time-color: var(--pm-time-start);
   --dotpm-time-dot: var(--pm-time-start-dot);
   --dotpm-time-text: var(--pm-time-start-text);
   --dotpm-time-solid-text: var(--pm-time-start-solid-text);
+  --dotpm-time-text-scale: var(--pm-time-start-text-scale);
+  --dotpm-time-font-weight: var(--pm-time-start-font-weight);
+  --dotpm-time-text-stroke: var(--pm-time-start-text-stroke);
+  --dotpm-time-symbol-scale: var(--pm-time-start-symbol-scale);
+  --dotpm-time-symbol-stroke: var(--pm-time-start-symbol-stroke);
+  --dotpm-time-symbol-ring: var(--pm-time-start-symbol-ring);
+  --dotpm-time-border-color: var(--pm-time-start-border-color);
+  --dotpm-time-border-width: var(--pm-time-start-border-width);
 }
 .pm-time--done,
 .dotpm-time-detail[data-time-state="done"],
 .dotpm-dm-pop[data-edit-kind="done"],
-.dotpm-dm-kind[data-kind="done"] {
+.dotpm-dm-kind[data-kind="done"],
+.pm-wh-entry[data-history-kind="completion"] {
   --dotpm-time-color: var(--pm-time-completion);
   --dotpm-time-dot: var(--pm-time-completion-dot);
   --dotpm-time-text: var(--pm-time-completion-text);
   --dotpm-time-solid-text: var(--pm-time-completion-solid-text);
+  --dotpm-time-text-scale: var(--pm-time-completion-text-scale);
+  --dotpm-time-font-weight: var(--pm-time-completion-font-weight);
+  --dotpm-time-text-stroke: var(--pm-time-completion-text-stroke);
+  --dotpm-time-symbol-scale: var(--pm-time-completion-symbol-scale);
+  --dotpm-time-symbol-stroke: var(--pm-time-completion-symbol-stroke);
+  --dotpm-time-symbol-ring: var(--pm-time-completion-symbol-ring);
+  --dotpm-time-border-color: var(--pm-time-completion-border-color);
+  --dotpm-time-border-width: var(--pm-time-completion-border-width);
 }
 .pm-time--hold,
 .dotpm-time-detail[data-time-state="hold"],
 .dotpm-dm-pop[data-edit-kind="hold"],
-.dotpm-dm-kind[data-kind="hold"] {
+.dotpm-dm-kind[data-kind="hold"],
+.pm-wh-entry[data-history-kind="hold"] {
   --dotpm-time-color: var(--pm-time-hold);
   --dotpm-time-dot: var(--pm-time-hold-dot);
   --dotpm-time-text: var(--pm-time-hold-text);
   --dotpm-time-solid-text: var(--pm-time-hold-solid-text);
+  --dotpm-time-text-scale: var(--pm-time-hold-text-scale);
+  --dotpm-time-font-weight: var(--pm-time-hold-font-weight);
+  --dotpm-time-text-stroke: var(--pm-time-hold-text-stroke);
+  --dotpm-time-symbol-scale: var(--pm-time-hold-symbol-scale);
+  --dotpm-time-symbol-stroke: var(--pm-time-hold-symbol-stroke);
+  --dotpm-time-symbol-ring: var(--pm-time-hold-symbol-ring);
+  --dotpm-time-border-color: var(--pm-time-hold-border-color);
+  --dotpm-time-border-width: var(--pm-time-hold-border-width);
 }
 .pm-time--cancel,
 .dotpm-time-detail[data-time-state="cancel"],
 .dotpm-dm-pop[data-edit-kind="cancel"],
-.dotpm-dm-kind[data-kind="cancel"] {
+.dotpm-dm-kind[data-kind="cancel"],
+.pm-wh-entry[data-history-kind="cancellation"] {
   --dotpm-time-color: var(--pm-time-cancellation);
   --dotpm-time-dot: var(--pm-time-cancellation-dot);
   --dotpm-time-text: var(--pm-time-cancellation-text);
   --dotpm-time-solid-text: var(--pm-time-cancellation-solid-text);
+  --dotpm-time-text-scale: var(--pm-time-cancellation-text-scale);
+  --dotpm-time-font-weight: var(--pm-time-cancellation-font-weight);
+  --dotpm-time-text-stroke: var(--pm-time-cancellation-text-stroke);
+  --dotpm-time-symbol-scale: var(--pm-time-cancellation-symbol-scale);
+  --dotpm-time-symbol-stroke: var(--pm-time-cancellation-symbol-stroke);
+  --dotpm-time-symbol-ring: var(--pm-time-cancellation-symbol-ring);
+  --dotpm-time-border-color: var(--pm-time-cancellation-border-color);
+  --dotpm-time-border-width: var(--pm-time-cancellation-border-width);
 }
 .pm-time{
-  font-size:.85em;
-  font-weight:var(--font-bold, 700);
+  font-size:calc(.85em * var(--dotpm-time-text-scale, 1));
+  font-weight:var(--dotpm-time-font-weight, var(--font-bold, 700)) !important;
+  -webkit-text-stroke-width: var(--dotpm-time-text-stroke, 0px);
   padding:1px 6px;
   border-radius:4px;
   white-space:nowrap;
@@ -370,6 +415,7 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   line-height:1.5;
   background:color-mix(in srgb,var(--dotpm-time-color) 20%,transparent);
   color:var(--dotpm-time-text, var(--text-normal));
+  box-shadow: inset 0 0 0 var(--dotpm-time-border-width, 0px) var(--dotpm-time-border-color, transparent);
 }
 
 /* 状态标签前缀（完成/搁置/取消）与时间之间留一点空隙 */
@@ -379,18 +425,26 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
 :is(.dotpm-live-native .HyperMD-task-line, .pm-te-surface .pm-modal-desc-preview li.task-list-item):has(> .pm-time--start, > p > .pm-time--start, > .cm-html-embed > .pm-time--start), .dotpm-time-row--start {
   --dotpm-checkbox-color: var(--pm-time-start);
   --dotpm-checkbox-icon: var(--pm-time-start-glyph);
+  --dotpm-checkbox-border-color: var(--pm-time-start-border-color);
+  --dotpm-checkbox-border-width: var(--pm-time-start-border-width);
 }
 :is(.dotpm-live-native .HyperMD-task-line, .pm-te-surface .pm-modal-desc-preview li.task-list-item):has(> .pm-time--done, > p > .pm-time--done, > .cm-html-embed > .pm-time--done), .dotpm-time-row--done {
   --dotpm-checkbox-color: var(--pm-time-completion);
   --dotpm-checkbox-icon: var(--pm-time-completion-glyph);
+  --dotpm-checkbox-border-color: var(--pm-time-completion-border-color);
+  --dotpm-checkbox-border-width: var(--pm-time-completion-border-width);
 }
 :is(.dotpm-live-native .HyperMD-task-line, .pm-te-surface .pm-modal-desc-preview li.task-list-item):has(> .pm-time--hold, > p > .pm-time--hold, > .cm-html-embed > .pm-time--hold), .dotpm-time-row--hold {
   --dotpm-checkbox-color: var(--pm-time-hold);
   --dotpm-checkbox-icon: var(--pm-time-hold-glyph);
+  --dotpm-checkbox-border-color: var(--pm-time-hold-border-color);
+  --dotpm-checkbox-border-width: var(--pm-time-hold-border-width);
 }
 :is(.dotpm-live-native .HyperMD-task-line, .pm-te-surface .pm-modal-desc-preview li.task-list-item):has(> .pm-time--cancel, > p > .pm-time--cancel, > .cm-html-embed > .pm-time--cancel), .dotpm-time-row--cancel {
   --dotpm-checkbox-color: var(--pm-time-cancellation);
   --dotpm-checkbox-icon: var(--pm-time-cancellation-glyph);
+  --dotpm-checkbox-border-color: var(--pm-time-cancellation-border-color);
+  --dotpm-checkbox-border-width: var(--pm-time-cancellation-border-width);
 }
 
 :is(.dotpm-live-native .HyperMD-task-line, .pm-te-surface .pm-modal-desc-preview li.task-list-item):has(> .pm-time:not(.pm-time--plan), > p > .pm-time:not(.pm-time--plan), > .cm-html-embed > .pm-time:not(.pm-time--plan)), .dotpm-time-row {
@@ -399,6 +453,7 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
   & > p > input.task-list-item-checkbox {
     background: var(--dotpm-checkbox-color) var(--dotpm-checkbox-icon) center / 100% 100% no-repeat;
     border-color: var(--dotpm-checkbox-color);
+    box-shadow: inset 0 0 0 var(--dotpm-checkbox-border-width, 0px) var(--dotpm-checkbox-border-color, transparent);
 
     &::after { display: none; }
   }
@@ -445,6 +500,8 @@ body.dotpm-high-contrast-palette {
     --task-hc-fill: var(--pm-time-start);
     --task-hc-border: var(--pm-time-start);
     --task-hc-icon: var(--pm-time-start-glyph);
+    --task-hc-border-color: var(--pm-time-start-border-color);
+    --task-hc-border-width: var(--pm-time-start-border-width);
   }
 
   :is(.HyperMD-task-line, li.task-list-item):is([data-task="x"], [data-task="X"]),
@@ -452,6 +509,8 @@ body.dotpm-high-contrast-palette {
     --task-hc-fill: var(--pm-time-completion);
     --task-hc-border: var(--pm-time-completion);
     --task-hc-icon: var(--pm-time-completion-glyph);
+    --task-hc-border-color: var(--pm-time-completion-border-color);
+    --task-hc-border-width: var(--pm-time-completion-border-width);
   }
 
   :is(.HyperMD-task-line, li.task-list-item):is([data-task="-"]),
@@ -459,6 +518,8 @@ body.dotpm-high-contrast-palette {
     --task-hc-fill: var(--pm-time-hold);
     --task-hc-border: var(--pm-time-hold);
     --task-hc-icon: var(--pm-time-hold-glyph);
+    --task-hc-border-color: var(--pm-time-hold-border-color);
+    --task-hc-border-width: var(--pm-time-hold-border-width);
   }
 
   :is(.HyperMD-task-line, li.task-list-item):is([data-task="c"], [data-task="C"], [data-task="~"]),
@@ -466,6 +527,8 @@ body.dotpm-high-contrast-palette {
     --task-hc-fill: var(--pm-time-cancellation);
     --task-hc-border: var(--pm-time-cancellation);
     --task-hc-icon: var(--pm-time-cancellation-glyph);
+    --task-hc-border-color: var(--pm-time-cancellation-border-color);
+    --task-hc-border-width: var(--pm-time-cancellation-border-width);
   }
 
   /* dotpm stores its state in the inline time marker. Give it precedence over [x]. */
@@ -478,6 +541,8 @@ body.dotpm-high-contrast-palette {
       --task-hc-fill: var(--pm-time-start);
       --task-hc-border: var(--pm-time-start);
       --task-hc-icon: var(--pm-time-start-glyph);
+      --task-hc-border-color: var(--pm-time-start-border-color);
+      --task-hc-border-width: var(--pm-time-start-border-width);
     }
   }
 
@@ -490,6 +555,8 @@ body.dotpm-high-contrast-palette {
       --task-hc-fill: var(--pm-time-completion);
       --task-hc-border: var(--pm-time-completion);
       --task-hc-icon: var(--pm-time-completion-glyph);
+      --task-hc-border-color: var(--pm-time-completion-border-color);
+      --task-hc-border-width: var(--pm-time-completion-border-width);
     }
   }
 
@@ -502,6 +569,8 @@ body.dotpm-high-contrast-palette {
       --task-hc-fill: var(--pm-time-hold);
       --task-hc-border: var(--pm-time-hold);
       --task-hc-icon: var(--pm-time-hold-glyph);
+      --task-hc-border-color: var(--pm-time-hold-border-color);
+      --task-hc-border-width: var(--pm-time-hold-border-width);
     }
   }
 
@@ -514,6 +583,8 @@ body.dotpm-high-contrast-palette {
       --task-hc-fill: var(--pm-time-cancellation);
       --task-hc-border: var(--pm-time-cancellation);
       --task-hc-icon: var(--pm-time-cancellation-glyph);
+      --task-hc-border-color: var(--pm-time-cancellation-border-color);
+      --task-hc-border-width: var(--pm-time-cancellation-border-width);
     }
   }
 
@@ -538,6 +609,7 @@ body.dotpm-high-contrast-palette {
     border: 1px solid var(--task-hc-border) !important;
     border-radius: 4px !important;
     background: var(--task-hc-fill) var(--task-hc-icon) center / 100% 100% no-repeat !important;
+    box-shadow: inset 0 0 0 var(--task-hc-border-width, 0px) var(--task-hc-border-color, transparent);
     --checkbox-marker-color: #FFFFFF;
 
     &::before,
@@ -833,17 +905,25 @@ button.dotpm-dm-clear[hidden] { display:none; }
   box-shadow: none;
   background: transparent;
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: calc(11px * var(--dotpm-time-text-scale, 1));
+  font-weight: var(--dotpm-time-font-weight, 500);
+  -webkit-text-stroke-width: var(--dotpm-time-text-stroke, 0px);
   transition: background .16s ease, color .16s ease;
 }
 .dotpm-dm-kind { --kind-color: var(--dotpm-time-color); }
-.dotpm-dm-kind-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--dotpm-time-dot); }
+.dotpm-dm-kind-dot {
+  width: calc(5px * var(--dotpm-time-symbol-scale, 1));
+  height: calc(5px * var(--dotpm-time-symbol-scale, 1));
+  border-radius: 50%;
+  background: var(--dotpm-time-dot);
+  box-shadow: 0 0 0 var(--dotpm-time-symbol-ring, 0px) var(--dotpm-time-dot);
+}
 .dotpm-dm-pop button.dotpm-dm-kind:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 .dotpm-dm-pop button.dotpm-dm-kind[aria-pressed="true"] {
   background: color-mix(in srgb, var(--kind-color) 12%, var(--background-primary));
   color: var(--dotpm-time-text, var(--text-normal));
-  font-weight: 600;
+  font-weight: var(--dotpm-time-font-weight, 600);
+  box-shadow: inset 0 0 0 var(--dotpm-time-border-width, 0px) var(--dotpm-time-border-color, transparent);
 }
 .dotpm-dm-pop button.dotpm-dm-kind:disabled {
   color: var(--text-faint);

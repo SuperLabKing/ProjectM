@@ -15,7 +15,7 @@ import {
   type Project,
   type Task,
   type TimeStatus,
-  type TimeStatusColorPart,
+  type TimeStatusAppearance,
   flattenTasks,
   dedupePeople,
   displayName,
@@ -740,13 +740,12 @@ export default class PMPlugin extends Plugin {
     })
   }
 
-  async setTimeStatusColor(status: TimeStatus, part: TimeStatusColorPart, value: string | null): Promise<void> {
-    const color = readColor(value)
-    if (value !== null && !color) return
+  async setTimeStatusStyle(part: keyof TimeStatusAppearance, status: TimeStatus, value: string | number | boolean | null): Promise<void> {
+    const change = value === null ? undefined : normalizeTimeStatusColors({ [status]: { [part]: value } })[status]
+    if (value !== null && !change) return
     const palette = { ...this.settings.timeStatusColors }
-    const parts = { ...palette[status] }
-    if (color) parts[part] = color
-    else delete parts[part]
+    const parts = { ...palette[status], ...change }
+    if (value === null) delete parts[part]
     if (Object.keys(parts).length) palette[status] = parts
     else delete palette[status]
     this.settings.timeStatusColors = palette
