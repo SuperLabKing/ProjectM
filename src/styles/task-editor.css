@@ -981,7 +981,7 @@ button.pm-icon-trigger {
   transition-delay: 0s, 0s, 0s, var(--pm-detail-tree-delay, 0s);
 }
 .pm-project-task-split > .pm-project-tree {
-  flex-basis: var(--pm-detail-tree-basis, min(var(--pm-project-tree-width, 210px), 55%));
+  flex-basis: var(--pm-detail-tree-basis, var(--pm-project-tree-basis));
   padding-inline: var(--pm-detail-tree-padding, 8px);
 }
 .pm-project-task-split > .pm-project-tree-resize {

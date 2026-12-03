@@ -12,6 +12,8 @@
   "workHistory.parentChecklist": "Parent checkbox",
   "workHistory.openChecklist": "Open checklist in note",
   "workHistory.checklistDetails": "Preview checklist details",
+  "workHistory.owningTask": "Task",
+  "workHistory.originalChecklist": "Original checklist item",
   "workHistory.resizeDetails": "Resize review details pane",
   "workHistory.startedAt": "{time} started",
   "workHistory.dateOnly": "Date only",

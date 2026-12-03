@@ -49,7 +49,7 @@ function findRefreshedDetail(events: readonly HistoryEvent[], previous: HistoryE
   const { target } = previous
   if (!target) return undefined
   const matches = events.filter((event) =>
-    event.details && event.target?.taskId === target.taskId && event.target.text === target.text &&
+    event.target?.taskId === target.taskId && event.target.text === target.text &&
     event.day === previous.day && event.time === previous.time && event.kind === previous.kind
   )
   return matches.find((event) => event.target?.line === target.line) ?? (matches.length === 1 ? matches[0] : undefined)
@@ -274,8 +274,10 @@ export class WorkHistoryView implements SubView {
           detail.anchor = anchor
           detail.event = event
           anchor.setAttribute('aria-expanded', 'true')
-          if (event.details && (previous?.markdown !== event.details.markdown || previous?.sourcePath !== event.details.sourcePath)) {
-            void this.renderDetails(detail, event.details)
+          if (!event.details || previous?.markdown !== event.details.markdown ||
+            previous?.sourcePath !== event.details.sourcePath ||
+            previous?.sourceLines?.join() !== event.details.sourceLines?.join()) {
+            void this.renderDetails(detail)
           }
         }
       }
@@ -286,10 +288,10 @@ export class WorkHistoryView implements SubView {
     this.log.createDiv({ cls: 'pm-wh-empty', text, attr: { role: 'status' } })
   }
 
-  private renderEvent(list: HTMLElement, event: HistoryEvent): HTMLElement | undefined {
+  private renderEvent(list: HTMLElement, event: HistoryEvent): HTMLElement {
     const row = list.createEl('li', { cls: 'pm-wh-entry', attr: { 'data-history-kind': event.kind } })
     row.style.setProperty('--pm-review-status-text', `var(--pm-time-${event.kind}-text)`)
-    const { target, details: detailContent } = event
+    const { target } = event
     const time = row.createDiv('pm-wh-time')
     time.createSpan({ cls: 'pm-wh-time-value', text: event.time ?? t('workHistory.dateOnly') })
     const body = row.createDiv('pm-wh-event-body')
@@ -302,17 +304,13 @@ export class WorkHistoryView implements SubView {
     setTooltip(badge, status)
     const content = body.createDiv()
     const title = content.createDiv('pm-wh-title')
-    let details: HTMLButtonElement | undefined
-    if (detailContent) {
-      const anchor = title.createEl('button', {
-        cls: 'pm-wh-text-button pm-wh-detail-trigger',
-        text: event.title,
-        attr: { type: 'button', 'aria-expanded': 'false' }
-      })
-      setTooltip(anchor, t('workHistory.checklistDetails'))
-      anchor.onclick = safeAsync(() => this.toggleDetails(anchor, event, detailContent))
-      details = anchor
-    } else title.createSpan({ text: event.title })
+    const anchor = title.createEl('button', {
+      cls: 'pm-wh-text-button pm-wh-detail-trigger',
+      text: event.title,
+      attr: { type: 'button', 'aria-expanded': 'false' }
+    })
+    setTooltip(anchor, t('workHistory.checklistDetails'))
+    anchor.onclick = safeAsync(() => this.toggleDetails(anchor, event))
     if (target) {
       const open = title.createEl('button', {
         cls: 'pm-wh-source-jump',
@@ -332,10 +330,10 @@ export class WorkHistoryView implements SubView {
       const display = day === event.day ? time ?? t('workHistory.dateOnly') : [format(day), time].filter(Boolean).join(' ')
       content.createDiv({ cls: 'pm-wh-start-time', text: t('workHistory.startedAt', { time: display }) })
     }
-    return details
+    return anchor
   }
 
-  private async toggleDetails(anchor: HTMLElement, event: HistoryEvent, details: NonNullable<HistoryEvent['details']>): Promise<void> {
+  private async toggleDetails(anchor: HTMLElement, event: HistoryEvent): Promise<void> {
     if (this.detail?.anchor === anchor) {
       this.closeDetails()
       return
@@ -351,7 +349,7 @@ export class WorkHistoryView implements SubView {
     this.detailPane.setAttribute('aria-label', event.title)
     this.detailPane.hidden = false
     this.detailPane.scrollTop = 0
-    await this.renderDetails(detail, details)
+    await this.renderDetails(detail)
   }
 
   private closeDetails(restoreFocus = false): void {
@@ -382,13 +380,29 @@ export class WorkHistoryView implements SubView {
     safeAsync(() => this.plugin.app.workspace.openLinkText(href, details.sourcePath, Keymap.isModEvent(event)))()
   }
 
-  private async renderDetails(detail: OpenReviewDetail, details: NonNullable<HistoryEvent['details']>): Promise<void> {
+  private async renderDetails(detail: OpenReviewDetail): Promise<void> {
     detail.component?.unload()
+    const content = this.detailContent
+    content.empty()
+    const { details, source, checklistText } = detail.event
+    if (!details) {
+      detail.component = undefined
+      const summary = content.createEl('dl', { cls: 'pm-wh-detail-summary' })
+      const task = source.filter((part) => part.level === 'task' || part.level === 'subtask').at(-1)
+      if (task) {
+        summary.createEl('dt', { text: t('workHistory.owningTask') })
+        summary.createEl('dd', { text: task.title })
+      }
+      summary.createEl('dt', { text: t('workHistory.originalChecklist') })
+      summary.createEl('dd', {
+        cls: 'pm-wh-detail-checklist-text',
+        text: checklistText.replace(/[ \t]*%%dotpm-clock:[^\r\n]*?%%/g, '').trim()
+      })
+      return
+    }
     const component = new Component()
     component.load()
     detail.component = component
-    const content = this.detailContent
-    content.empty()
     const markdown = content.createDiv()
     try {
       await MarkdownRenderer.render(this.plugin.app, details.markdown, markdown, details.sourcePath, component)

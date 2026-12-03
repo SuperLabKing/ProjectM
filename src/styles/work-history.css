@@ -301,6 +301,22 @@
   padding: 0;
   overflow-wrap: break-word;
 }
+.pm-wh-detail-summary {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+}
+.pm-wh-detail-summary dt {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.pm-wh-detail-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.pm-wh-detail-summary dd + dt { margin-block-start: 8px; }
+.pm-wh-detail-checklist-text { white-space: pre-wrap; }
 .pm-wh-detail-content .pm-wh-detail-table {
   max-inline-size: 100%;
   overflow-x: auto;

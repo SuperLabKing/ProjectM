@@ -181,8 +181,9 @@ export class ProjectView extends ItemView {
   private editingGantt = false
   private headerMountEl!: HTMLElement
   private projectTreeEl!: HTMLElement
+  private projectTreeContent!: HTMLElement
   private projectTreeResize!: HTMLElement
-  private projectTreeToggle: HTMLElement | null = null
+  private projectTreeToggle!: HTMLElement
   private projectTreeOpen = !Platform.isPhone
   private projectTreeKey: string | undefined
   private taskDetails?: TaskDetailPanel
@@ -329,6 +330,22 @@ export class ProjectView extends ItemView {
       attr: { 'aria-label': t('header.projectTree') }
     })
     this.projectTreeEl.hidden = true
+    const treeHeading = this.projectTreeEl.createDiv('pm-project-tree-heading')
+    const treeToggle = new IconButton(treeHeading)
+      .setIcon('panel-left')
+      .setTooltip(t('header.projectTree'))
+      .onClick(() => {
+        this.projectTreeOpen = !this.projectTreeOpen
+        this.saveProjectTreePreferences({ visible: this.projectTreeOpen })
+        this.syncProjectTree()
+      })
+    this.projectTreeToggle = treeToggle.el
+    this.projectTreeToggle.addClass('pm-project-tree-toggle')
+    this.projectTreeToggle.setAttribute('aria-label', t('header.projectTree'))
+    this.projectTreeToggle.setAttribute('aria-expanded', 'false')
+    treeHeading.createSpan({ cls: 'pm-project-tree-label', text: t('header.projectTree') })
+    this.projectTreeContent = this.projectTreeEl.createDiv('pm-project-tree-content')
+    this.projectTreeContent.hidden = true
     const treeWindow = this.projectTreeEl.ownerDocument.defaultView
     if (treeWindow) {
       const syncGuidePixel = () =>
@@ -560,7 +577,7 @@ export class ProjectView extends ItemView {
 
   private renderEmptyScope(): void {
     this.projectTreeKey = undefined
-    this.projectTreeEl.empty()
+    this.projectTreeContent.empty()
     this.syncProjectTree()
     this.header?.destroy()
     this.header = null
@@ -579,7 +596,6 @@ export class ProjectView extends ItemView {
     const primary = scope?.primary
     if (!scope || !primary) return
     this.header?.destroy()
-    this.projectTreeToggle = null
     const header = new ViewHeader(this.headerMountEl)
     header.el.addClass('pm-vh--project-modes')
     this.header = header
@@ -701,16 +717,6 @@ export class ProjectView extends ItemView {
       .setIcon('arrow-left')
       .setTooltip(t('project.backToDashboard'))
       .onClick(safeAsync(() => this.plugin.router.openDashboard(this.leaf)))
-    const treeToggle = new IconButton(parent)
-      .setIcon('panel-left')
-      .setTooltip(t('header.projectTree'))
-      .onClick(() => {
-        this.projectTreeOpen = !this.projectTreeOpen
-        this.saveProjectTreePreferences({ visible: this.projectTreeOpen })
-        this.syncProjectTree()
-      })
-    this.projectTreeToggle = treeToggle.el
-    this.syncProjectTree()
     if (!scope.isMulti && !Platform.isPhone) {
       new ChipButton(parent)
         .setIcon(PROJECT_OVERVIEW_ICON)
@@ -777,9 +783,13 @@ export class ProjectView extends ItemView {
   }
 
   private syncProjectTree(): void {
-    this.projectTreeEl.hidden = !this.projectTreeOpen || !this.projectTreeEl.childElementCount
-    this.projectTreeResize.hidden = this.projectTreeEl.hidden
-    this.projectTreeToggle?.setAttribute('aria-expanded', String(!this.projectTreeEl.hidden))
+    const hasProjects = this.projectTreeContent.childElementCount > 0
+    const expanded = hasProjects && this.projectTreeOpen
+    this.projectTreeEl.hidden = !hasProjects
+    this.projectTreeEl.toggleClass('pm-project-tree--collapsed', !expanded)
+    this.projectTreeContent.hidden = !expanded
+    this.projectTreeResize.hidden = !expanded
+    this.projectTreeToggle.setAttribute('aria-expanded', String(expanded))
   }
 
   private projectTreePreferences(key = this.projectTreeKey): ProjectTreePreferences {
@@ -880,7 +890,7 @@ export class ProjectView extends ItemView {
   }
 
   renderProjectTree(): void {
-    const nav = this.projectTreeEl
+    const nav = this.projectTreeContent
     if (!nav) return
     const focused = nav.ownerDocument.activeElement
     const restoreFocus = nav.contains(focused)
@@ -920,7 +930,6 @@ export class ProjectView extends ItemView {
         if (spec?.kind === 'project' && ref.path === spec.path) this.renderProjectTree()
         else await this.navigateProjectTree({ kind: 'project', path: ref.path })
       }
-      nav.createDiv({ cls: 'pm-project-tree-heading', text: t('header.projectTree') })
       if (parent) {
         const back = nav.createEl('button', {
           cls: 'pm-project-tree-parent',

@@ -31,11 +31,12 @@ export interface HistoryEvent {
   target?: ChecklistTarget
   details?: { markdown: string; sourcePath: string; sourceLines?: readonly number[] }
   title: string
+  checklistText: string
   source: readonly HistorySource[]
 }
 
 export function checklistHistoryEvents(
-  checklist: readonly (TimelineChecklistEntry & { text?: string })[],
+  checklist: readonly TimelineChecklistEntry[],
   source: readonly HistorySource[],
   note?: Pick<ChecklistTarget, 'path' | 'taskId'>,
   sourcePath = note?.path ?? ''
@@ -47,12 +48,12 @@ export function checklistHistoryEvents(
     const date = ongoing ? start : end
     const kind = ongoing ? 'start' : event
     if (!date || !kind) continue
-    const target = note && check.text !== undefined ? { ...note, line: check.line, text: check.text } : undefined
+    const target = note ? { ...note, line: check.line, text: check.text } : undefined
     const details = check.details ? { markdown: check.details, sourcePath, sourceLines: target && check.detailLines } : undefined
     const path: readonly HistorySource[] = check.parentTitle
       ? [...source, { title: check.parentTitle, level: 'parent-checklist' }]
       : source
-    records.push({ ...date, kind, firstStart: ongoing ? undefined : start, title: check.title, source: path, target, details })
+    records.push({ ...date, kind, firstStart: ongoing ? undefined : start, title: check.title, checklistText: check.text, source: path, target, details })
   }
   return records
 }

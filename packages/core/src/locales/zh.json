@@ -12,6 +12,8 @@
   "workHistory.parentChecklist": "父复选框",
   "workHistory.openChecklist": "跳到笔记中的复选框",
   "workHistory.checklistDetails": "预览复选框详情",
+  "workHistory.owningTask": "所属任务",
+  "workHistory.originalChecklist": "复选框原文",
   "workHistory.resizeDetails": "调整复盘详情栏宽度",
   "workHistory.startedAt": "{time} 开始",
   "workHistory.dateOnly": "仅日期",

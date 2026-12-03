@@ -36,6 +36,7 @@ export function datesOf(start: string, end: string): TimelineDates {
 
 export interface TimelineChecklistEntry {
   line: number
+  text: string
   title: string
   mark: 'todo' | 'active' | 'held' | 'done' | 'cancelled'
   plan: TimelineDates
@@ -193,7 +194,7 @@ export function timelineChecklist(description: string): TimelineChecklistEntry[]
     let entry: TimelineChecklistEntry | undefined
     if (schedule || actual.start || actual.end) {
       const details = actual.end || actual.ongoing ? readChecklistDetails(lines, line) : undefined
-      entry = { line, title, mark, plan: { start: schedule?.start, end: schedule?.due }, actual, ...details }
+      entry = { line, text: source, title, mark, plan: { start: schedule?.start, end: schedule?.due }, actual, ...details }
       if (parent) entry.parentTitle = parent.title
       if (savedClock?.[2] && !savedClock[3] && automaticMarks[savedClock[2]] === mark) entry.automatic = true
       entries.push(entry)
@@ -204,16 +205,14 @@ export function timelineChecklist(description: string): TimelineChecklistEntry[]
 }
 
 /** Read dated checklists at their zero-based positions in the original Markdown file. */
-export function timelineNoteChecklist(markdown: string): (TimelineChecklistEntry & { text: string })[] {
+export function timelineNoteChecklist(markdown: string): TimelineChecklistEntry[] {
   const frontmatter = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(markdown)?.[0] ?? ''
   const offset = frontmatter.split(/\r?\n/).length - 1
   const body = markdown.slice(frontmatter.length).replace(/(?:^|\r?\n)## Subtasks[ \t]*(?:\r?\n|$)[\s\S]*$/, '')
-  const lines = body.split(/\r?\n/)
   return timelineChecklist(body).map((entry) => ({
     ...entry,
     detailLines: entry.detailLines?.map((line) => line + offset),
-    line: entry.line + offset,
-    text: lines[entry.line]
+    line: entry.line + offset
   }))
 }
 

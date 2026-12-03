@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.23] - 2026-12-03
+
+- Move the project tree toggle beside its heading. The toggle stays available when the tree is collapsed and restores the previous width when reopened.
+- Open the Work review preview from every record title. For records without notes, show the owning task and the original checklist line.
+
 ## [0.0.22] - 2026-12-03
 
 - Use a slightly darker shade of each status background for its dot in the date picker and settings preview, independently of the symbol color.

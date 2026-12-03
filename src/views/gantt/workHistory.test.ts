@@ -25,7 +25,7 @@ describe('work history', () => {
     const days = historyDays(records, '2026-11-14', '2026-11-29')
     expect([...days.keys()]).toEqual(['2026-11-20', '2026-11-19'])
     expect(days.get('2026-11-20')).toMatchObject([
-      { title: 'Obsolete', kind: 'cancellation', time: '11:00' },
+      { title: 'Obsolete', kind: 'cancellation', time: '11:00', checklistText: '- [x] Obsolete 取消 @ 2026-11-20 11:00' },
       { title: 'Draft', kind: 'completion', time: '10:15', source },
       { title: 'Untimed', kind: 'completion', time: undefined }
     ])
@@ -44,7 +44,7 @@ describe('work history', () => {
     const target = { ...note, line: 5, text }
     expect(days.get('2026-11-23')).toBeUndefined()
     expect(days.get('2026-11-24')).toMatchObject([
-      { kind: 'completion', time: '09:30', target, firstStart: { day: '2026-11-23', time: '10:20' } }
+      { kind: 'completion', time: '09:30', target, checklistText: text, firstStart: { day: '2026-11-23', time: '10:20' } }
     ])
   })
 
