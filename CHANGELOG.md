@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.22] - 2026-12-03
+
+- Use a slightly darker shade of each status background for its dot in the date picker and settings preview, independently of the symbol color.
+
 ## [0.0.21] - 2026-12-02
 
 - Center the symbols inside the circular Work review badges and their settings previews.

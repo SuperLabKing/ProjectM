@@ -927,11 +927,12 @@ button.dotpm-dm-clear[hidden] { display:none; }
 }
 .dotpm-dm-kind { --kind-color: var(--dotpm-time-color); }
 .dotpm-dm-kind-dot {
+  --dotpm-dm-dot-color: color-mix(in srgb, var(--dotpm-time-color) 82%, black);
   width: calc(5px * var(--dotpm-time-symbol-scale, 1));
   height: calc(5px * var(--dotpm-time-symbol-scale, 1));
   border-radius: 50%;
-  background: var(--dotpm-time-dot);
-  box-shadow: 0 0 0 var(--dotpm-time-symbol-ring, 0px) var(--dotpm-time-dot);
+  background: var(--dotpm-dm-dot-color);
+  box-shadow: 0 0 0 var(--dotpm-time-symbol-ring, 0px) var(--dotpm-dm-dot-color);
 }
 .dotpm-dm-pop button.dotpm-dm-kind:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 .dotpm-dm-pop button.dotpm-dm-kind[aria-pressed="true"] {
@@ -946,7 +947,7 @@ button.dotpm-dm-clear[hidden] { display:none; }
   opacity: .55;
   cursor: default;
 }
-.dotpm-dm-pop button.dotpm-dm-kind:disabled .dotpm-dm-kind-dot { background: currentColor; }
+.dotpm-dm-pop button.dotpm-dm-kind:disabled .dotpm-dm-kind-dot { --dotpm-dm-dot-color: currentColor; }
 .dotpm-dm-pop button.dotpm-dm-kind:focus-visible { outline: 2px solid var(--kind-color); outline-offset: 1px; }
 .dotpm-dm-pop[data-edit-kind] button.dotpm-dm-primary { background: var(--dotpm-edit-color); color: var(--dotpm-time-solid-text); box-shadow: none; }
 .dotpm-dm-clock {
