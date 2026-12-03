@@ -125,35 +125,6 @@
   display: none;
 }
 
-.pm-project-tree button.pm-project-tree-parent {
-  height: auto;
-  min-height: 26px;
-  min-width: 0;
-  padding: 4px 6px;
-  border-radius: var(--radius-s);
-  box-shadow: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.3;
-  white-space: normal;
-  cursor: pointer;
-}
-
-.pm-project-tree button.pm-project-tree-parent:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
-.pm-project-tree button.pm-project-tree-parent {
-  display: flex;
-  width: 100%;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 6px;
-  margin-block-end: 4px;
-  text-align: start;
-}
 
 .pm-project-tree ul {
   margin: 0;

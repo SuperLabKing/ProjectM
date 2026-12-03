@@ -110,10 +110,12 @@ interface ProjectViewState {
   filePath?: string
   anchor?: string
   viewMode?: ViewMode
+  revealTaskId?: string
   [key: string]: unknown
 }
 
 const MODES: readonly ViewMode[] = ['table', 'timeline', 'gantt', 'kanban']
+const TASK_DOUBLE_CLICK_WAIT = 250
 const PROJECT_TREE_WIDTH = { min: 152, initial: 210, max: 520 }
 const PROJECT_TREE_WIDTH_KEY = 'projectmaster-project-tree-width'
 const PROJECT_TREE_ROOT_EXPANDED = 'projectmaster-project-tree-root-expanded'
@@ -178,6 +180,10 @@ export class ProjectView extends ItemView {
   zoom = 100
   granularity: GanttGranularity
   private subview: SubView | null = null
+  private trackedTaskId?: string
+  private trackedTaskProjectPath?: string
+  private trackingStyle!: HTMLStyleElement
+  private pendingTaskClick?: { control: Element; timer: number; activate: () => void }
   private editingGantt = false
   private headerMountEl!: HTMLElement
   private projectTreeEl!: HTMLElement
@@ -283,7 +289,8 @@ export class ProjectView extends ItemView {
       this.editingGantt = false
       this.spec = spec
       const mode = state.viewMode
-      await this.loadScope(mode && MODES.includes(mode) ? mode : undefined)
+      await this.loadScope(mode && MODES.includes(mode) ? mode : undefined,
+        typeof state.revealTaskId === 'string' ? state.revealTaskId : undefined)
     }
     await super.setState(state, result)
   }
@@ -305,6 +312,7 @@ export class ProjectView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.takePendingTaskClick()
     await this.taskDetails?.close(false)
     this.subview?.destroy?.()
     this.subview = null
@@ -356,6 +364,10 @@ export class ProjectView extends ItemView {
     this.attachProjectTreeResize(layout)
     const content = layout.createDiv('pm-project-task-main')
     this.bodyEl = content.createDiv('pm-content')
+    this.bodyEl.id = 'pm-project-tasks-' + crypto.randomUUID()
+    this.trackingStyle = root.createEl('style')
+    this.registerDomEvent(this.bodyEl, 'click', (event) => this.handleTaskClick(event), { capture: true })
+    this.registerDomEvent(this.bodyEl, 'dblclick', (event) => this.handleTaskDoubleClick(event), { capture: true })
     this.emptyEl = content.createDiv('pm-filter-empty pm-hidden')
     this.taskDetails = new TaskDetailPanel(layout, this.plugin, this.keyScope)
     this.registerDomEvent(content, 'click', (event) => {
@@ -428,7 +440,7 @@ export class ProjectView extends ItemView {
     void this.refreshProject()
   }
 
-  private async loadScope(viewMode?: ViewMode): Promise<void> {
+  private async loadScope(viewMode?: ViewMode, revealTaskId?: string): Promise<void> {
     this.ensureInitialized()
     const spec = this.spec
     if (!spec) return
@@ -440,6 +452,9 @@ export class ProjectView extends ItemView {
     const projects = await this.plugin.store.loadProjects(paths)
     if (this.spec !== spec) return
     this.projectScope = new ProjectScope(spec, projects, this.plugin.store)
+    const revealTask = !!revealTaskId && !!this.projectScope.projectOf(revealTaskId)
+    if (revealTask) this.trackTask(revealTaskId)
+    else if (this.trackedTaskId && !this.projectScope.projectOf(this.trackedTaskId)) this.trackTask(undefined)
     if (!this.projectScope.primary) {
       this.renderEmptyScope()
       return
@@ -462,14 +477,14 @@ export class ProjectView extends ItemView {
     refreshTabTitle(this.leaf)
     this.renderProjectTree()
     this.renderHeader()
-    this.renderCurrentView()
+    this.renderCurrentView(revealTask)
   }
 
   /** Let Obsidian capture the old scope before loading the next project. */
-  private async navigateProjectTree(scope: ScopeSpec): Promise<void> {
+  private async navigateProjectTree(scope: ScopeSpec, viewMode = this.currentView, revealTaskId?: string): Promise<void> {
     await this.leaf.setViewState({
       type: PM_PROJECT_VIEW_TYPE,
-      state: { scope, anchor: this.anchorPath ?? undefined, viewMode: this.currentView }
+      state: { scope, anchor: this.anchorPath ?? undefined, viewMode, revealTaskId }
     })
   }
 
@@ -774,12 +789,97 @@ export class ProjectView extends ItemView {
   }
 
   private switchMode(mode: ViewMode): void {
-    this.rememberProjectTimeView(mode)
     if (mode === this.currentView) return
+    const taskId = this.trackedTaskId
+    const scope = this.projectScope
+    if (this.currentView === 'timeline' && scope && taskId && !scope.projectOf(taskId)) {
+      const owner = this.plugin.index.task(taskId)?.projectPath ?? this.trackedTaskProjectPath
+      if (owner && this.plugin.index.projectRef(owner)) {
+        void safeAsync(() => this.navigateProjectTree({ kind: 'project', path: owner }, mode, taskId))()
+        return
+      }
+    }
+    this.rememberProjectTimeView(mode)
     this.editingGantt = false
     this.currentView = mode
+    void this.taskDetails?.close()
     this.renderHeader()
-    this.renderCurrentView()
+    this.renderCurrentView(true)
+  }
+
+  private taskClickTarget(event: MouseEvent) {
+    const target = event.target
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(target instanceof Element)) return
+    const entry = target.closest<HTMLElement>('[data-task-id]')
+    const taskId = entry?.dataset.taskId
+    if (!entry || !taskId) return
+    const control = target.closest('.pm-task-title-text, .pm-wh-detail-trigger, .pm-tl-row-button, .pm-gantt-label-title, [data-pm-gantt-open]') ??
+      (entry.matches('.pm-kanban-card') && !target.closest('button, a, .pm-chip--interactive') ? entry : null)
+    return control ? { target, control, taskId, projectPath: entry.dataset.taskProjectPath } : undefined
+  }
+
+  private takePendingTaskClick() {
+    const pending = this.pendingTaskClick
+    if (pending) this.bodyEl.win.clearTimeout(pending.timer)
+    this.pendingTaskClick = undefined
+    return pending
+  }
+
+  private handleTaskClick(event: MouseEvent): void {
+    // Keyboard activation and the replayed single click keep their original behavior.
+    if (event.detail === 0) return
+    const hit = this.taskClickTarget(event)
+    if (!hit) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.detail > 1 && this.pendingTaskClick?.control === hit.control) return
+    if (event.detail > 1 && !this.pendingTaskClick) return
+
+    this.takePendingTaskClick()?.activate()
+    const activate = () => {
+      if (!this.bodyEl.contains(hit.target)) return
+      hit.target.dispatchEvent(new MouseEvent('click', {
+        bubbles: true, cancelable: true, button: event.button,
+        clientX: event.clientX, clientY: event.clientY
+      }))
+    }
+    const timer = this.bodyEl.win.setTimeout(() => this.takePendingTaskClick()?.activate(), TASK_DOUBLE_CLICK_WAIT)
+    this.pendingTaskClick = { control: hit.control, timer, activate }
+  }
+
+  private handleTaskDoubleClick(event: MouseEvent): void {
+    const hit = this.taskClickTarget(event)
+    if (!hit) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.trackTask(hit.taskId, hit.projectPath)
+    const pending = this.takePendingTaskClick()
+    if (pending?.control !== hit.control) {
+      pending?.activate()
+      return
+    }
+    const alreadyOpen = hit.control.matches('[aria-expanded="true"].pm-wh-detail-trigger') ||
+      (this.subview instanceof TableView && this.taskDetails?.sideRowId === hit.taskId)
+    if (!alreadyOpen) pending.activate()
+  }
+
+  private trackTask(taskId: string | undefined, projectPath?: string): void {
+    if (projectPath || this.trackedTaskId !== taskId) this.trackedTaskProjectPath = projectPath
+    if (this.trackedTaskId === taskId) return
+    this.trackedTaskId = taskId
+    if (!taskId) {
+      this.trackingStyle.textContent = ''
+      return
+    }
+
+    const root = '#' + CSS.escape(this.bodyEl.id)
+    const task = `[data-task-id="${CSS.escape(taskId)}"]`
+    this.trackingStyle.textContent = `
+      ${root} :is(.pm-table-row, .pm-kanban-card, .pm-tl-task, .pm-gantt-label-row)${task} {
+        background-color: color-mix(in srgb, var(--interactive-accent) 13%, var(--background-primary));
+        box-shadow: inset 3px 0 var(--interactive-accent);
+      }
+    `
   }
 
   private syncProjectTree(): void {
@@ -905,7 +1005,6 @@ export class ProjectView extends ItemView {
     if (active) {
       const ancestors = index.ancestorRefs(active.path)
       const root = ancestors[0] ?? active
-      const parent = ancestors.at(-1)
       const includeArchived = this.plugin.settings.showArchivedProjects || index.isArchived(active.path)
       const key = `dotpm-project-tree:${root.id}`
       if (this.projectTreeKey !== key) {
@@ -929,18 +1028,6 @@ export class ProjectView extends ItemView {
         if (Platform.isPhone) this.projectTreeOpen = false
         if (spec?.kind === 'project' && ref.path === spec.path) this.renderProjectTree()
         else await this.navigateProjectTree({ kind: 'project', path: ref.path })
-      }
-      if (parent) {
-        const back = nav.createEl('button', {
-          cls: 'pm-project-tree-parent',
-          attr: { type: 'button', title: parent.title }
-        })
-        setIcon(back.createSpan(), 'corner-left-up')
-        back.createSpan({ text: t('header.projectTreeBackToParent') })
-        back.addEventListener(
-          'click',
-          safeAsync(() => selectProject(parent))
-        )
       }
       const list = nav.createEl('ul')
       const allItem = list.createEl('li', { cls: 'pm-project-tree-root' })
@@ -1919,7 +2006,7 @@ export class ProjectView extends ItemView {
     showMenuBelow(menu, anchor)
   }
 
-  private renderCurrentView(): void {
+  private renderCurrentView(revealTrackedTask = false): void {
     const scope = this.projectScope
     if (!scope?.primary) return
 
@@ -1936,6 +2023,7 @@ export class ProjectView extends ItemView {
       savedTableScrollTop = this.subview.getScrollTop()
     }
 
+    this.takePendingTaskClick()
     this.subview?.destroy?.()
     this.bodyEl.empty()
     this.bodyEl.removeClass('pm-gantt-view', 'pm-table-view', 'pm-kanban-view')
@@ -2017,7 +2105,19 @@ export class ProjectView extends ItemView {
         break
     }
     this.bodyEl.toggleClass('pm-content--kanban', this.currentView === 'kanban')
-    this.subview?.render()
+    const view = this.subview
+    const rendered = view?.render()
+    const tracked = revealTrackedTask ? this.trackedTaskId : undefined
+    if (view && tracked) {
+      void safeAsync(async () => {
+        await rendered
+        if (this.subview !== view || this.trackedTaskId !== tracked) return
+        await view.revealTask?.(tracked)
+        if (this.subview !== view || this.trackedTaskId !== tracked) return
+        const task = CSS.escape(tracked)
+        this.bodyEl.querySelector(`[data-task-id="${task}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      })()
+    }
   }
 
   /**

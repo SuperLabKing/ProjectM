@@ -453,7 +453,6 @@
   "header.projectTree": "Project tree",
   "header.projectTreeToggleAll": "Expand or collapse the project list",
   "header.projectTreeAllProjects": "All projects",
-  "header.projectTreeBackToParent": "Back to parent project",
   "header.resizeProjectTree": "Resize project tree",
   "header.resetProjectTreeWidth": "Double-click to reset the project tree width",
   "header.taskCount.one": "{count} task",

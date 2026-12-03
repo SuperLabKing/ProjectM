@@ -434,7 +434,6 @@
   "header.projectTree": "项目树",
   "header.projectTreeToggleAll": "展开或收起项目列表",
   "header.projectTreeAllProjects": "全部项目",
-  "header.projectTreeBackToParent": "返回父项目",
   "header.resizeProjectTree": "调整项目树宽度",
   "header.resetProjectTreeWidth": "双击恢复项目树默认宽度",
   "header.taskCount.other": "{count} 个任务",

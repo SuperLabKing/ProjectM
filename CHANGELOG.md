@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.24] - 2026-12-03
+
+- Give Work review previews a fixed header, independent scrolling for long text and wide tables, and a control to expand and restore the pane.
+- Double-click a task or review record to follow it across Table, Board, Gantt, and Work review. Switch to the owning subproject when the destination view would otherwise omit the task. Highlight only one matching record in Work review.
+- Remove the Back to parent project button from the project tree. The parent project can be opened directly from its tree entry.
+- Center completion check marks and cancellation crosses inside their badges at different symbol sizes.
+
 ## [0.0.23] - 2026-12-03
 
 - Move the project tree toggle beside its heading. The toggle stays available when the tree is collapsed and restores the previous width when reopened.

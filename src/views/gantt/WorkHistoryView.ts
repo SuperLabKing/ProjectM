@@ -69,10 +69,12 @@ function weekStart(date: Temporal.PlainDate): Temporal.PlainDate {
 
 export class WorkHistoryView implements SubView {
   private events: HistoryEvent[] | undefined
+  private followedTaskId?: string
   private failed = false
   private request = 0
   private readonly rangeLabel: HTMLElement
   private readonly log: HTMLElement
+  private readonly detailReading: HTMLElement
   private readonly detailPane: HTMLElement
   private readonly detailTitle: HTMLElement
   private readonly detailContent: HTMLElement
@@ -131,7 +133,19 @@ export class WorkHistoryView implements SubView {
     attachWorkHistoryDetailResize(layout, this.detailPane, plugin.app)
     const header = this.detailPane.createDiv('pm-wh-detail-header')
     this.detailTitle = header.createEl('h3')
-    const close = header.createEl('button', { attr: { type: 'button', 'aria-label': t('common.close') } })
+    const actions = header.createDiv('pm-wh-detail-actions')
+    const widen = actions.createEl('button', { cls: 'pm-wh-detail-expand', attr: { type: 'button', 'aria-pressed': 'false' } })
+    const widenIcon = widen.createSpan({ attr: { 'aria-hidden': 'true' } })
+    const widenLabel = widen.createSpan({ text: t('taskEditor.expandPanel') })
+    setIcon(widenIcon, 'maximize-2')
+    widen.onclick = () => {
+      layout.toggleClass('pm-wh-layout--expanded', !layout.hasClass('pm-wh-layout--expanded'))
+      const isExpanded = layout.hasClass('pm-wh-layout--expanded')
+      widen.setAttribute('aria-pressed', String(isExpanded))
+      setIcon(widenIcon, isExpanded ? 'minimize-2' : 'maximize-2')
+      widenLabel.setText(t(isExpanded ? 'taskEditor.restorePanelWidth' : 'taskEditor.expandPanel'))
+    }
+    const close = actions.createEl('button', { attr: { type: 'button', 'aria-label': t('common.close') } })
     setIcon(close, 'x')
     close.onclick = () => this.closeDetails(true)
     view.addEventListener('keydown', (event) => {
@@ -139,8 +153,8 @@ export class WorkHistoryView implements SubView {
       event.stopPropagation()
       this.closeDetails(true)
     })
-    const reading = this.detailPane.createDiv('markdown-reading-view pm-wh-detail-reading')
-    const preview = reading.createDiv('markdown-preview-view markdown-rendered')
+    this.detailReading = this.detailPane.createDiv('markdown-reading-view pm-wh-detail-reading')
+    const preview = this.detailReading.createDiv('markdown-preview-view markdown-rendered')
     this.detailContent = preview.createDiv('markdown-preview-sizer markdown-preview-section pm-wh-detail-content')
     this.detailContent.addEventListener('click', (event) => this.openDetailLink(event), true)
     this.paint()
@@ -166,6 +180,25 @@ export class WorkHistoryView implements SubView {
       this.failed = true
     }
     this.paint(true)
+  }
+
+  revealTask(taskId: string): void {
+    this.followedTaskId = taskId
+    if (!this.syncFollowedRecord()) {
+      let latest: string | undefined
+      for (const record of this.events ?? []) {
+        if (record.taskId === taskId && (!latest || record.day > latest)) latest = record.day
+      }
+      if (latest) this.showWeekOf(Temporal.PlainDate.from(latest))
+    }
+  }
+
+  private syncFollowedRecord(): HTMLElement | null {
+    this.log.querySelector('.pm-wh-task-tracked')?.classList.remove('pm-wh-task-tracked')
+    if (!this.followedTaskId || this.detail) return null
+    const entry = this.log.querySelector<HTMLElement>(`.pm-wh-entry[data-task-id="${CSS.escape(this.followedTaskId)}"]`)
+    entry?.classList.add('pm-wh-task-tracked')
+    return entry
   }
 
   private async loadEvents(request: number): Promise<HistoryEvent[]> {
@@ -216,9 +249,11 @@ export class WorkHistoryView implements SubView {
             const markdown = file ? await vault.cachedRead(file).catch(() => undefined) : undefined
             if (file && markdown !== undefined) {
               return checklistHistoryEvents(timelineNoteChecklist(markdown), source, { path: file.path, taskId: task.id })
+                .map((event) => ({ ...event, taskId: task.id, projectPath: path }))
             }
             await store.loadTaskBody(task)
             return checklistHistoryEvents(timelineChecklist(task.description), source, undefined, path)
+              .map((event) => ({ ...event, taskId: task.id, projectPath: path }))
           })
         )
         for (const events of batch) result.push(...events)
@@ -282,6 +317,7 @@ export class WorkHistoryView implements SubView {
         }
       }
     }
+    this.syncFollowedRecord()
   }
 
   private empty(text: string): void {
@@ -292,6 +328,8 @@ export class WorkHistoryView implements SubView {
     const row = list.createEl('li', { cls: 'pm-wh-entry', attr: { 'data-history-kind': event.kind } })
     row.style.setProperty('--pm-review-status-text', `var(--pm-time-${event.kind}-text)`)
     const { target } = event
+    if (event.taskId) row.dataset.taskId = event.taskId
+    if (event.projectPath) row.dataset.taskProjectPath = event.projectPath
     const time = row.createDiv('pm-wh-time')
     time.createSpan({ cls: 'pm-wh-time-value', text: event.time ?? t('workHistory.dateOnly') })
     const body = row.createDiv('pm-wh-event-body')
@@ -334,6 +372,8 @@ export class WorkHistoryView implements SubView {
   }
 
   private async toggleDetails(anchor: HTMLElement, event: HistoryEvent): Promise<void> {
+    this.followedTaskId = undefined
+    this.syncFollowedRecord()
     if (this.detail?.anchor === anchor) {
       this.closeDetails()
       return
@@ -348,7 +388,7 @@ export class WorkHistoryView implements SubView {
     this.detailTitle.setText(event.title)
     this.detailPane.setAttribute('aria-label', event.title)
     this.detailPane.hidden = false
-    this.detailPane.scrollTop = 0
+    this.detailReading.scrollTo(0, 0)
     await this.renderDetails(detail)
   }
 

@@ -3,7 +3,7 @@ import { t } from '@dotpm/core'
 
 const WIDTH_KEY = 'projectmaster-work-history-detail-width'
 const MIN_RATIO = 0.25
-const MAX_RATIO = 0.58
+const MAX_RATIO = 0.75
 
 export function attachWorkHistoryDetailResize(layout: HTMLElement, pane: HTMLElement, app: App): void {
   const separator = layout.createDiv({
@@ -20,7 +20,7 @@ export function attachWorkHistoryDetailResize(layout: HTMLElement, pane: HTMLEle
   }
   separator.setAttribute('aria-valuemin', String(MIN_RATIO * 100))
   separator.setAttribute('aria-valuemax', String(MAX_RATIO * 100))
-  separator.setAttribute('aria-valuenow', '35')
+  separator.setAttribute('aria-valuenow', '55')
   const stored: unknown = app.loadLocalStorage(WIDTH_KEY)
   if (typeof stored === 'number' && Number.isFinite(stored)) apply(stored)
 
@@ -34,7 +34,7 @@ export function attachWorkHistoryDetailResize(layout: HTMLElement, pane: HTMLEle
       x: event.clientX,
       width: pane.offsetWidth,
       previous: layout.style.getPropertyValue('--pm-wh-detail-width'),
-      previousValue: separator.getAttribute('aria-valuenow') ?? '35'
+      previousValue: separator.getAttribute('aria-valuenow') ?? '55'
     }
     event.preventDefault()
   })

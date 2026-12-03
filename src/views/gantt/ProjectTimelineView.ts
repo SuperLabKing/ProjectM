@@ -40,6 +40,7 @@ interface Row {
   id: string
   title: string
   kind: RowKind
+  taskId?: string
   plan: TimelineDates
   actual: TimelineDates
   status?: string
@@ -186,6 +187,24 @@ export class ProjectTimelineView implements SubView {
     }
   }
 
+  async revealTask(taskId: string): Promise<void> {
+    if (this.host.querySelector(`.pm-tl-task[data-task-id="${CSS.escape(taskId)}"]`)) return
+    const owner = this.scope.projectOf(taskId)
+    if (!owner) return
+    if (this.layout === 'nested') {
+      const projectPath = owner.filePath
+      this.expanded.add('project:' + owner.id)
+      for (const ancestor of this.plugin.index.ancestorRefs(projectPath)) this.expanded.add('project:' + ancestor.id)
+      const tasks = new Map(flattenTasks(owner.tasks).map((row) => [row.task.id, row.parentId]))
+      for (let parent = tasks.get(taskId); parent; parent = tasks.get(parent)) {
+        this.expanded.add('task:' + owner.id + '|' + parent)
+      }
+    } else {
+      this.level = { project: owner.filePath }
+    }
+    await this.render()
+  }
+
   private navigate(level: Level): void {
     this.level = level
     this.selected = undefined
@@ -231,6 +250,7 @@ export class ProjectTimelineView implements SubView {
     const status = getStatusConfig(statuses, task.status)
     return {
       id: task.id,
+      taskId: task.id,
       title: task.title,
       kind: 'task',
       plan: task.type === 'milestone' ? datesOf('', task.due || task.start) : datesOf(task.start, task.due),
@@ -581,6 +601,7 @@ export class ProjectTimelineView implements SubView {
     selectionHost: HTMLElement
   ): void {
     const element = chart.createDiv({ cls: ['pm-tl-row', 'pm-tl-' + row.kind] })
+    if (row.taskId) element.dataset.taskId = row.taskId
     element.toggleClass('is-selected', row.id === this.selected)
     const label = element.createDiv('pm-tl-label')
     if (row.depth !== undefined) label.style.setProperty('--pm-tl-depth', String(Math.min(row.depth, 6)))

@@ -74,6 +74,15 @@ export class TableView implements SubView {
     )
   }
 
+  revealTask(taskId: string): void {
+    const { wrapper, tableBody, displayRowIndices, rowHeight, renderWindow } = this.state
+    const index = displayRowIndices.get(taskId)
+    if (!wrapper || !tableBody || index === undefined || tableBody.querySelector(`[data-task-id="${CSS.escape(taskId)}"]`)) return
+    const header = wrapper.querySelector('thead')?.offsetHeight ?? 0
+    wrapper.scrollTop = Math.max(0, index * rowHeight + header - wrapper.clientHeight / 2)
+    renderWindow?.()
+  }
+
   getScrollTop(): number {
     const wrapper = this.container.querySelector('.pm-table-wrapper')
     return wrapper?.scrollTop ?? 0

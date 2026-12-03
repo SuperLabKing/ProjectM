@@ -28,6 +28,8 @@ export interface HistoryEvent {
   time?: string
   firstStart?: AgendaDate
   kind: WorkHistoryStatus
+  taskId?: string
+  projectPath?: string
   target?: ChecklistTarget
   details?: { markdown: string; sourcePath: string; sourceLines?: readonly number[] }
   title: string

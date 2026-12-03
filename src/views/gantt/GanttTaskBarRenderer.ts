@@ -51,6 +51,8 @@ export function renderTaskBar(g: SVGGElement, task: Task, row: number, _depth: n
   )
   if (!drawn) return
   const { barGroup, rect, x, y, width, height } = drawn
+  rect.setAttribute('data-task-id', task.id)
+  rect.setAttribute('data-pm-gantt-open', '')
 
   const HANDLE_W = 8
   for (const side of ['left', 'right'] as const) {
@@ -214,6 +216,8 @@ function renderMilestoneDiamond(g: SVGGElement, task: Task, row: number, color: 
   const project = ctx.scope.projectOf(task.id)
   if (!project) return
   const diamond = drawMilestoneDiamond(g, ctx, task, row, color)
+  diamond?.setAttribute('data-task-id', task.id)
+  diamond?.setAttribute('data-pm-gantt-open', '')
   diamond?.addEventListener('click', () => {
     openTaskModal(ctx.plugin, project, { task, onSave: () => ctx.onRefresh() })
   })
