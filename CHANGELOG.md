@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.25] - 2026-12-05
+
+- Use a compact two-row date picker with natural input, a live interpretation, and a calendar and clock that open on demand.
+- Recognize spoken dates and times, relative offsets, and durations. Show contextual suggestions that preserve the date and numbers already entered.
+- Add in-picker help with examples and parsed results for all 12 date input categories.
+- Switch an open Work review preview immediately and locate tracked tasks before rendering the destination week or project schedule.
+
 ## [0.0.24] - 2026-12-03
 
 - Give Work review previews a fixed header, independent scrolling for long text and wide tables, and a control to expand and restore the pane.
