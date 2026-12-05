@@ -146,7 +146,7 @@ export class ProjectTimelineView implements SubView {
     this.request++
   }
 
-  async render(): Promise<void> {
+  async render(trackedTaskId?: string): Promise<void> {
     const request = ++this.request
     const layout = this.plugin.settings.projectTimelineLayout === 'nested' ? 'nested' : 'drilldown'
     if (this.layout !== layout) {
@@ -155,6 +155,7 @@ export class ProjectTimelineView implements SubView {
       this.selected = undefined
       this.host.empty()
     }
+    if (trackedTaskId) this.prepareTrackedTask(trackedTaskId)
     const projects = this.projectRows()
     if (this.layout === 'nested') {
       try {
@@ -187,8 +188,7 @@ export class ProjectTimelineView implements SubView {
     }
   }
 
-  async revealTask(taskId: string): Promise<void> {
-    if (this.host.querySelector(`.pm-tl-task[data-task-id="${CSS.escape(taskId)}"]`)) return
+  private prepareTrackedTask(taskId: string): void {
     const owner = this.scope.projectOf(taskId)
     if (!owner) return
     if (this.layout === 'nested') {
@@ -202,7 +202,6 @@ export class ProjectTimelineView implements SubView {
     } else {
       this.level = { project: owner.filePath }
     }
-    await this.render()
   }
 
   private navigate(level: Level): void {

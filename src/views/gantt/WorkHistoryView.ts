@@ -167,13 +167,14 @@ export class WorkHistoryView implements SubView {
     this.clearHighlight()
   }
 
-  async render(): Promise<void> {
+  async render(trackedTaskId?: string): Promise<void> {
     const request = ++this.request
     try {
       const records = await this.loadEvents(request)
       if (request !== this.request) return
       this.events = records
       this.failed = false
+      if (trackedTaskId) this.prepareTrackedWeek(trackedTaskId)
     } catch (error) {
       if (request !== this.request) return
       console.error('[PM] Work history', error)
@@ -182,14 +183,19 @@ export class WorkHistoryView implements SubView {
     this.paint(true)
   }
 
-  revealTask(taskId: string): void {
+  private prepareTrackedWeek(taskId: string): void {
     this.followedTaskId = taskId
-    if (!this.syncFollowedRecord()) {
-      let latest: string | undefined
-      for (const record of this.events ?? []) {
-        if (record.taskId === taskId && (!latest || record.day > latest)) latest = record.day
-      }
-      if (latest) this.showWeekOf(Temporal.PlainDate.from(latest))
+    const base = weekStart(today())
+    const first = base.add({ weeks: this.weekOffset }).toString()
+    const end = base.add({ weeks: this.weekOffset + 1 }).toString()
+    let latest: string | undefined
+    for (const record of this.events ?? []) {
+      if (record.taskId !== taskId) continue
+      if (record.day >= first && record.day < end) return
+      if (!latest || record.day > latest) latest = record.day
+    }
+    if (latest) {
+      this.weekOffset = base.until(weekStart(Temporal.PlainDate.from(latest)), { largestUnit: 'weeks' }).weeks
     }
   }
 

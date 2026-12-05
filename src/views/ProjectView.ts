@@ -830,6 +830,15 @@ export class ProjectView extends ItemView {
     if (event.detail === 0) return
     const hit = this.taskClickTarget(event)
     if (!hit) return
+    // Switching an open side-by-side preview keeps the title in place for a double click.
+    if (event.detail === 1 && hit.control.matches('.pm-wh-detail-trigger[aria-expanded="false"]')) {
+      const layout = hit.control.closest<HTMLElement>('.pm-wh-layout')
+      const divider = layout?.querySelector('.pm-wh-detail-resize')
+      if (divider && this.bodyEl.win.getComputedStyle(divider).display !== 'none') {
+        this.takePendingTaskClick()?.activate()
+        return
+      }
+    }
     event.preventDefault()
     event.stopPropagation()
     if (event.detail > 1 && this.pendingTaskClick?.control === hit.control) return
@@ -2106,8 +2115,8 @@ export class ProjectView extends ItemView {
     }
     this.bodyEl.toggleClass('pm-content--kanban', this.currentView === 'kanban')
     const view = this.subview
-    const rendered = view?.render()
     const tracked = revealTrackedTask ? this.trackedTaskId : undefined
+    const rendered = view?.render(tracked)
     if (view && tracked) {
       void safeAsync(async () => {
         await rendered
