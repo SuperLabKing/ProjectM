@@ -1019,13 +1019,11 @@ button.dotpm-dm-clear[hidden] { display:none; }
 .dotpm-dm-dial-layout .dotpm-dm-date-column { display: flex; min-width: 0; gap: 8px; }
 .dotpm-dm-dial-layout .dotpm-dm-fieldrow {
   flex: 0 0 auto;
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
-  padding: 1px 7px 0 0;
+  padding: 0;
   border: 0;
-  border-inline-end: 1px solid var(--background-modifier-border);
 }
 .dotpm-dm-dial-layout button.dotpm-dm-kind { flex: 0 0 auto; justify-content: flex-start; height: 24px; padding-inline: 6px; border-radius: 999px; white-space: nowrap; }
 .dotpm-dm-dial-layout .dotpm-dm-body { display: grid; align-items: stretch; grid-template-columns: var(--dotpm-calendar-width) minmax(0, 1fr); gap: 0; }
@@ -1137,30 +1135,45 @@ button.dotpm-dm-clear[hidden] { display:none; }
 }
 .dotpm-dm-pop .dotpm-dm-durations button:disabled { opacity: .3; cursor: default; }
 
-.dotpm-dm-result-row { display: flex; align-items: center; gap: 5px; }
-.dotpm-dm-pop.dotpm-dm-dial-layout .dotpm-dm-result-row input.dotpm-dm-preview {
-  flex: 1; min-width: 0; height: 32px; padding: 0 10px;
+.dotpm-dm-result-entry { display: flex; align-items: center; gap: 6px; }
+.dotpm-dm-pop.dotpm-dm-dial-layout .dotpm-dm-result-entry input.dotpm-dm-preview {
+  flex: 1 1 0; min-width: 0; width: auto; height: 30px; padding: 0 8px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 8px; box-shadow: none;
+  border-radius: 7px; box-shadow: none;
   background: var(--background-secondary); color: var(--text-normal);
-  font-family: var(--font-monospace); font-size: 12px;
+  font-family: var(--font-interface); font-size: 12px; text-align: start;
 }
-.dotpm-dm-pop.dotpm-dm-dial-layout .dotpm-dm-result-row input:focus {
+.dotpm-dm-pop.dotpm-dm-dial-layout .dotpm-dm-result-entry input:focus {
   border-color: var(--interactive-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 12%, transparent);
 }
-.dotpm-dm-pop.dotpm-dm-dial-layout .dotpm-dm-result-row input[aria-invalid="true"] { border-color: var(--text-error); }
-.dotpm-dm-dial-layout .dotpm-dm-bottom { justify-content: flex-end; }
-
-.dotpm-dm-pop .dotpm-dm-result-row { display: flex; flex-direction: column; gap: 3px; align-items: stretch; }
-.dotpm-dm-result-entry { display: flex; align-items: center; position: relative; }
-.dotpm-dm-pop.dotpm-dm-dial-layout .dotpm-dm-result-entry input.dotpm-dm-preview {
-  width: 100%; padding-inline: 52px; height: 29px; text-align: center;
-  font-family: var(--font-interface); font-size: 12px;
+.dotpm-dm-pop.dotpm-dm-dial-layout .dotpm-dm-result-entry input[aria-invalid="true"] { border-color: var(--text-error); }
+.dotpm-dm-pop .dotpm-dm-kind-control {
+  box-sizing: border-box;
+  flex: none;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  padding-inline: 7px;
+  background: var(--dotpm-time-picker-bg, var(--background-secondary));
+  color: var(--dotpm-time-text, var(--text-normal));
+  font: inherit;
+  font-size: 12px;
+  font-weight: var(--dotpm-time-font-weight, 500);
+  -webkit-text-stroke-width: var(--dotpm-time-text-stroke, 0px);
+  box-shadow: inset 0 0 0 var(--dotpm-time-border-width, 0px) var(--dotpm-time-border-color, transparent);
 }
-.dotpm-dm-result-entry .dotpm-dm-icon-button { position: absolute; right: 26px; }
-.dotpm-dm-result-entry .dotpm-dm-icon-button[data-role="clear-date"] { right: 1px; }
-.dotpm-dm-result-output { text-align: center; color: var(--dotpm-time-text, var(--text-normal)); font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dotpm-dm-pop span.dotpm-dm-kind-control { display: inline-flex; align-items: center; }
+.dotpm-dm-pop select.dotpm-dm-kind-control { appearance: auto; }
+.dotpm-dm-result-output {
+  flex: 1 1 104px;
+  text-align: start;
+  color: var(--dotpm-time-text, var(--text-normal));
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 .dotpm-dm-result-output.is-invalid { color: var(--text-error); }
 
 
@@ -1208,6 +1221,120 @@ button.dotpm-dm-clear[hidden] { display:none; }
 .dotpm-dm-pop button.dotpm-dm-toggle-time { display: inline-flex; align-items: center; gap: 5px; padding-inline: 6px; }
 .dotpm-dm-toggle-time span { display: flex; }
 .dotpm-dm-toggle-time svg { width: 13px; height: 13px; }
+
+.dotpm-dm-dial-layout .dotpm-dm-body[hidden],
+.dotpm-dm-picker-tools[hidden] { display: none; }
+.dotpm-dm-dial-layout .dotpm-dm-bottom,
+.dotpm-dm-picker-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.dotpm-dm-dial-layout .dotpm-dm-footer { margin-inline-start: auto; }
+.dotpm-dm-pop button.dotpm-dm-toggle-calendar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 6px;
+}
+.dotpm-dm-pop button.dotpm-dm-toggle-calendar[aria-expanded="true"] { background: var(--background-modifier-hover); }
+.dotpm-dm-toggle-calendar span { display: flex; }
+.dotpm-dm-toggle-calendar svg { width: 13px; height: 13px; }
+.dotpm-dm-pop button.dotpm-dm-toggle-help {
+  flex: 0 0 26px;
+  height: 30px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.dotpm-dm-pop button.dotpm-dm-toggle-help[aria-expanded="true"] {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.dotpm-dm-date-help[hidden] { display: none; }
+.dotpm-dm-date-help {
+  display: grid;
+  gap: 10px;
+  max-height: min(350px, 48vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 9px 8px 6px;
+  border-block-start: 1px solid var(--background-modifier-border);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.dotpm-dm-date-help:focus-visible { outline: 1px solid var(--interactive-accent); outline-offset: -1px; border-radius: 6px; }
+.dotpm-dm-help-context { margin: 0; color: var(--text-muted); }
+.dotpm-dm-help-group > strong { display: block; color: var(--text-normal); margin-block-end: 3px; }
+.dotpm-dm-help-group dl { margin: 0; }
+.dotpm-dm-help-row {
+  display: grid;
+  gap: 3px;
+  padding-block: 5px;
+  border-block-end: 1px solid var(--background-modifier-border);
+}
+.dotpm-dm-help-row:last-child { border-block-end: 0; }
+.dotpm-dm-help-row dt { color: var(--text-muted); }
+.dotpm-dm-help-row dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 5px;
+  margin: 0;
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.dotpm-dm-help-row dd > code {
+  justify-self: start;
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font: inherit;
+}
+.dotpm-dm-help-row dd > [aria-hidden="true"] { color: var(--text-muted); }
+.dotpm-dm-input-suggestions[hidden] { display: none; }
+.dotpm-dm-input-suggestions {
+  display: grid;
+  gap: 2px;
+  padding-block-start: 5px;
+  border-block-start: 1px solid var(--background-modifier-border);
+}
+.dotpm-dm-pop .dotpm-dm-input-suggestions > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 8px;
+  height: auto;
+  min-height: 28px;
+  border-radius: 6px;
+  box-shadow: none;
+  padding: 4px 6px;
+  color: var(--text-normal);
+  background: transparent;
+  text-align: start;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dotpm-dm-pop .dotpm-dm-input-suggestions > button:hover,
+.dotpm-dm-pop .dotpm-dm-input-suggestions > button:focus-visible { background: var(--background-modifier-hover); }
+.dotpm-dm-suggestion-result { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .dotpm-dm-dial-layout .dotpm-dm-body:not([hidden]) { animation: dotpm-dm-calendar-reveal 160ms ease-out both; }
+}
+@keyframes dotpm-dm-calendar-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 560px) {
+  .dotpm-dm-pop.dotpm-dm-dial-layout {
+    --dotpm-calendar-width: min(316px, calc(100vw - 42px));
+    width: calc(var(--dotpm-calendar-width) + 22px);
+    max-height: calc(100vh - 20px);
+    overflow: auto;
+  }
+  .dotpm-dm-dial-layout .dotpm-dm-body { grid-template-columns: var(--dotpm-calendar-width); }
+  .dotpm-dm-pop.dotpm-dm-dial-layout:not(.is-time-open) .dotpm-dm-side { display: none; }
+  .dotpm-dm-time-content { margin-inline: auto; padding-inline-start: 0; }
+}
 
 .dotpm-dm-dial {
   background: radial-gradient(circle, var(--background-primary) 0 45%, var(--background-secondary) 46%);

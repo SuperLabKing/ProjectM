@@ -3280,18 +3280,32 @@ async function installDatePicker({ plugin, app, obsidian }) {
     };
 
 
+    const normalizePickerInput = (source) => {
+        const chineseNumber = word => {
+            const digit = character => ({ 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 })[character];
+            if (word.includes("十")) {
+                const [tens, ones] = word.split("十");
+                return String((tens ? digit(tens) : 1) * 10 + (ones ? digit(ones) : 0));
+            }
+            return word.length === 1 ? String(digit(word)) : word;
+        };
+        return source.normalize("NFKC").trim().toLowerCase()
+            .replace(/([今明昨])\s*(早|晚)(?:上|间)?/g, (_, day, period) =>
+                ({ 今: "今天", 明: "明天", 昨: "昨天" })[day] + (period === "早" ? "早上" : "晚上"))
+            .replace(/(\d{1,2}(?:日|号))\s*(早|晚)(?=\s*[零〇一二两三四五六七八九十\d])/g, "$1$2上")
+            .replace(/([零〇一二两三四五六七八九十\d]+)\s*个\s*(半)?\s*小时/g, (match, number, half) => {
+                const hours = Number(/^\d+$/.test(number) ? number : chineseNumber(number));
+                return Number.isFinite(hours) ? String(hours * 60 + (half ? 30 : 0)) + "分钟" : match;
+            })
+            .replace(/半小时(\s*(?:之)?[前后内])/g, "30分钟$1")
+            .replace(/([零〇一二两三四五六七八九十]{1,3})(?=\s*(?:点|时|小时|分|天|月|日|号))/g, chineseNumber)
+            .replace(/([点时])\s*([零〇一二两三四五六七八九十]{1,3})(?=\s*(?:分|$|[~至到–—,，]))/g,
+                (_, mark, number) => mark + chineseNumber(number));
+    };
+
     // Local, deterministic date input. Unknown text is rejected instead of silently discarded.
     const parsePickerInput = (source, anchor, selectedDate) => {
-        let text = source.normalize("NFKC").trim().toLowerCase().replace(/[，,]/g, " ").replace(/[～〜]/g, "~");
-        text = text.replace(/半小时(后|前)/g, "30分钟$1")
-            .replace(/([零〇一二两三四五六七八九十]{1,3})(?=点|时|分|天|月|日|号)/g, word => {
-                const digit = character => ({ 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 })[character];
-                if (word.includes("十")) {
-                    const [tens, ones] = word.split("十");
-                    return String((tens ? digit(tens) : 1) * 10 + (ones ? digit(ones) : 0));
-                }
-                return word.length === 1 ? String(digit(word)) : word;
-            });
+        let text = normalizePickerInput(source).replace(/[，,]/g, " ").replace(/[～〜]/g, "~");
         let deadline = false;
         if (/^\{.*\}$/.test(text)) { deadline = true; text = text.slice(1, -1).trim(); }
         if (/^(?:截止(?:日期)?|deadline|due)\s*/.test(text)) {
@@ -3300,32 +3314,28 @@ async function installDatePicker({ plugin, app, obsidian }) {
         }
         if (text.startsWith("~")) { deadline = true; text = text.slice(1).trim(); }
         let duration = 0;
-        const durationMatch = /(?:\s+(?:持续\s*)?|\s*持续\s*)((?:\d+(?:h|小时))?(?:\d+(?:m|分钟|分))?|半小时)\s*$/.exec(text);
-        if (durationMatch && durationMatch[1]) {
-            const value = durationMatch[1];
-            const hours = /(\d+)(?:h|小时)/.exec(value);
-            const minutes = /(\d+)(?:m|分钟|分)/.exec(value);
-            duration = value === "半小时" ? 30 : Number(hours?.[1] || 0) * 60 + Number(minutes?.[1] || 0);
+        const durationMatch = /(?:\s*(持续|耗时)\s*|\s+)(?:(半小时)|(?=\d)(?:(\d+)\s*(?:days?|d|天)\s*)?(?:(\d+)\s*(?:hours?|hrs?|h|小时)\s*)?(?:(\d+)\s*(?:minutes?|mins?|m|分钟|分))?)\s*$/.exec(text);
+        const durationLabel = durationMatch?.[1];
+        if (durationMatch) {
+            const [, , halfHour, days, hours, minutes] = durationMatch;
+            duration = halfHour ? 30 : Number(days || 0) * 1440 + Number(hours || 0) * 60 + Number(minutes || 0);
             if (!duration || duration > 10080) return { error: "持续时长需在 1 分钟到 7 天之间" };
             text = text.slice(0, durationMatch.index).trim();
+            if (!text && durationLabel) text = "现在";
         }
-        text = text.replace(/(?:至|到|→)/g, "~")
-            .replace(/(\d{1,2}:\d{2})\s*-\s*(?=\d{1,2}:\d{2})/g, "$1~")
+        text = text.replace(/(?:至|到|→|–|—)/g, "~")
+            .replace(/(\d\s*)([ap])\.\s*m\.?(?=\s|$|[-~])/g, "$1$2m")
+            .replace(/(\d{1,2}(?::\d{1,2}(?:\s*(?:am|pm))?|\s*(?:am|pm)))\s*-\s*(?=\d{1,2}(?::\d{1,2}|\s*(?:am|pm)\b))/g, "$1~")
             .replace(/(\d{1,2}(?:点|时)(?:半|\d{1,2}分?)?)\s*-\s*(?=\d)/g, "$1~");
         const chunks = text.split("~").map(value => value.trim());
         if (chunks.length > 2 || chunks.some(value => !value) || (deadline && (chunks.length !== 1 || duration))) return { error: "请输入单个日期，或用 到 / ~ 分隔起止时间" };
-        const parsePoint = (value, inherited) => {
+        const useCurrentClock = (date) => date.setHours(anchor.getHours(), anchor.getMinutes(), 0, 0);
+        const parseBasePoint = (value, inherited) => {
             let rest = value.trim();
             let date = new Date(inherited?.date || selectedDate);
             let explicitDate = false, hasTime = false, period = null;
             const today = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate(), 9);
             const setDay = day => { date = new Date(day); explicitDate = true; };
-            const relativeTime = /^(\d+)\s*(分钟|分|小时|时|m|h)(后|前)$/.exec(rest);
-            if (relativeTime) {
-                const amount = Number(relativeTime[1]) * (/小时|时|h/.test(relativeTime[2]) ? 60 : 1);
-                if (amount > 525600) return null;
-                return { date: new Date(anchor.getTime() + amount * 60000 * (relativeTime[3] === "前" ? -1 : 1)), hasTime: true, explicitDate: true, period: null };
-            }
             if (/^(现在|此刻|now)$/.test(rest)) return { date: new Date(anchor), hasTime: true, explicitDate: true, period: null };
             let match = /^(大后天|大前天|今天|今日|明天|后天|昨天|前天|today|tomorrow|yesterday)\s*/.exec(rest);
             if (match) {
@@ -3346,11 +3356,11 @@ async function installDatePicker({ plugin, app, obsidian }) {
                 setDay(candidate); rest = rest.slice(match[0].length);
             }
             rest = rest.trim().replace(/^(?:at|t)\s*/, "");
-            const prefix = /^(凌晨|早上|上午|中午|下午|晚上|晚间)\s*/.exec(rest);
-            if (prefix) { period = /下午|晚上|晚间/.test(prefix[1]) ? "pm" : prefix[1] === "中午" ? "noon" : "am"; rest = rest.slice(prefix[0].length); if (!rest && period === "noon") rest = "12:00"; }
+            const prefix = /^(凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|晚间)\s*/.exec(rest);
+            if (prefix) { period = /下午|傍晚|晚上|晚间/.test(prefix[1]) ? "pm" : prefix[1] === "中午" ? "noon" : "am"; rest = rest.slice(prefix[0].length); if (!rest && period === "noon") rest = "12:00"; }
             if (/^(中午|noon)$/.test(rest)) { rest = "12:00"; period = "noon"; }
             if (/^\d{3,4}$/.test(rest)) rest = rest.slice(0, -2) + ":" + rest.slice(-2);
-            const time = /^(\d{1,2})(?:(?::|点|时)(?:(\d{1,2})(?:分)?|(半|一刻|三刻))?)?\s*(am|pm)?$/.exec(rest);
+            const time = /^(\d{1,2})(?:\s*(?::|点|时)\s*(?:(\d{1,2})(?:\s*分)?|(半|一刻|三刻))?)?\s*(am|pm)?$/.exec(rest);
             if (rest && !time) return null;
             if (time) {
                 let hour = Number(time[1]), minute = Number(time[2] || (time[3] === "半" ? 30 : time[3] === "一刻" ? 15 : time[3] === "三刻" ? 45 : 0));
@@ -3372,19 +3382,101 @@ async function installDatePicker({ plugin, app, obsidian }) {
             date.setSeconds(0, 0);
             return { date, hasTime, explicitDate, period };
         };
+        const parsePoint = (value, inherited) => {
+            const relative = /^(?:(.+?)\s+)?(\d+)\s*(分钟|分|小时|时|m|h)\s*(?:之)?([前后内])$/.exec(value);
+            if (!relative) return parseBasePoint(value, inherited);
+            const [, baseText, amountText, unit, direction] = relative;
+            const base = baseText ? parseBasePoint(baseText, inherited) : { date: anchor, hasTime: true };
+            const minutes = Number(amountText) * (/小时|时|h/.test(unit) ? 60 : 1);
+            if (!base || minutes > 525600) return null;
+            const reference = new Date(base.date);
+            if (!base.hasTime) useCurrentClock(reference);
+            const offset = direction === "内" ? 0 : direction === "前" ? -minutes : minutes;
+            const date = new Date(reference.getTime() + offset * 60000);
+            date.setSeconds(0, 0);
+            const relativeDuration = direction === "内" || (baseText && base.hasTime) ? minutes : null;
+            return { date, hasTime: true, explicitDate: true, period: null, relativeDuration };
+        };
         const first = parsePoint(chunks[0]);
-        if (!first) return { error: "尚未识别，可试：明天下午3点、下周一9:30、11/25 14:00" };
+        if (!first) return { error: "尚未识别，可试：明晚8点、12/3，3小时内、12/1 2pm 1d" };
         let last = chunks.length === 2 ? parsePoint(chunks[1], first) : null;
         if (chunks.length === 2 && (!last || last.hasTime !== first.hasTime)) return { error: "请补全起止时间，并保持两端格式一致" };
+        if (first.relativeDuration != null || last?.relativeDuration != null) {
+            if (deadline || chunks.length !== 1 || duration) return { error: "此写法已生成起止范围，请单独输入" };
+            if (!first.relativeDuration || first.relativeDuration > 10080) return { error: "持续时长需在 1 分钟到 7 天之间" };
+            duration = first.relativeDuration;
+        }
         if (last && last.date < first.date) {
             if (last.hasTime && !last.explicitDate) last.date.setDate(last.date.getDate() + 1);
             else return { error: "结束不能早于开始" };
         }
         if (duration) {
+            if (durationLabel && !first.hasTime && !last) {
+                useCurrentClock(first.date);
+                first.hasTime = true;
+            }
             if (last || !first.hasTime) return { error: "时长需跟在单个具体时刻后，例如：明天9点 30m" };
             last = { date: new Date(first.date.getTime() + duration * 60000), hasTime: true };
         }
         return { start: first.date, end: last?.date || null, withTime: first.hasTime, deadline, duration };
+    };
+
+    const describePickerDate = (start, end, withTime, year) => {
+        const day = date => (date.getFullYear() === year ? "" : date.getFullYear() + "年") +
+            (date.getMonth() + 1) + "月" + date.getDate() + "日";
+        const point = date => day(date) + (withTime ? " " + hm(date) : "");
+        if (!end) return point(start);
+        return point(start) + " – " + (withTime && sameDay(start, end) ? hm(end) : point(end));
+    };
+
+    const renderDateHelp = (panel) => {
+        const demoClock = new Date(2026, 11, 3, 20, 15);
+        const groups = [
+            ["选哪天", [
+                ["具体日期", "12/5"],
+                ["相对日期", "3天后"],
+                ["按星期选日期", "下周一"],
+                ["日期加时刻", "明天下午3点"],
+            ]],
+            ["改时刻或往前后推", [
+                ["只改时刻", "15:30"],
+                ["当前时刻", "现在"],
+                ["相对当前时刻", "30分钟后"],
+                ["指定基准后推算", "12/3，3小时后", "12/1 10:20，3小时后"],
+            ]],
+            ["安排一个时段", [
+                ["直接给起止", "12/3 20:15~23:15"],
+                ["开始加时长", "12/3 持续3小时", "12/3 耗时3小时", "12/3 20:15 3h"],
+                ["在一段时间内", "12/3，3小时内"],
+            ]],
+            ["指定截止时间", [
+                ["截止日期或时刻", "截止 12/5", "due 12/5 17:00"],
+            ]],
+        ];
+        panel.createEl("p", {
+            cls: "dotpm-dm-help-context",
+            text: "示例以 2026 年 12 月 3 日 20:15 打开弹窗、选择当天为准。",
+        });
+        for (const [heading, rows] of groups) {
+            const group = panel.createEl("section", { cls: "dotpm-dm-help-group", attr: { "aria-label": heading } });
+            group.createEl("strong", { text: heading });
+            const list = group.createEl("dl");
+            for (const [label, ...examples] of rows) {
+                const row = list.createDiv("dotpm-dm-help-row");
+                row.createEl("dt", { text: label });
+                for (const example of examples) {
+                    const result = parsePickerInput(example, demoClock, demoClock);
+                    const detail = row.createEl("dd");
+                    detail.createEl("code", { text: example });
+                    detail.createSpan({ text: "→", attr: { "aria-hidden": "true" } });
+                    detail.createSpan({
+                        text: result.error || (result.deadline ? "截止 " : "") +
+                            describePickerDate(result.start, result.end, result.withTime, demoClock.getFullYear()),
+                    });
+                }
+            }
+        }
+        panel.createEl("p", { cls: "dotpm-dm-help-context", text: "开始、完成、搁置与取消只接受单个含时分的时间点。" });
     };
 
     const taskDateContext = (target, pos, detected) => {
@@ -3749,54 +3841,10 @@ async function installDatePicker({ plugin, app, obsidian }) {
             el.dataset.editKind = "plan";
             this.el = el;
             const context = this.context;
-            let fieldRow;
-            if (context) {
-                fieldRow = document.createElement("div");
-                fieldRow.className = "dotpm-dm-fieldrow";
-                fieldRow.setAttribute("role", "group");
-                fieldRow.setAttribute("aria-label", "编辑哪种时间");
-                const selected = context.selected;
-                el.dataset.editKind = selected.kind;
-                for (const [kind, label] of [["plan", "计划"], ["start", "开始"], ["done", "完成"], ["hold", "搁置"], ["cancel", "取消"]]) {
-                    const option = context.options.find(item => item.kind === kind);
-                    const available = !!option && option.hasRecord !== false;
-                    const button = document.createElement("button");
-                    button.type = "button";
-                    button.className = "dotpm-dm-kind";
-                    button.dataset.role = "date-kind";
-                    button.dataset.kind = kind;
-                    button.disabled = !available;
-                    button.title = available ? (kind === "start" ? "编辑首次开始时间" : "编辑" + label + "时间") : "暂无" + label + "时间记录";
-                    button.setAttribute("aria-pressed", String(available && kind === selected.kind));
-                    const dot = document.createElement("span");
-                    dot.className = "dotpm-dm-kind-dot";
-                    dot.setAttribute("aria-hidden", "true");
-                    button.append(dot, document.createTextNode(label));
-                    button.onclick = () => {
-                        if (!available || option === context.selected) return;
-                        context.selected = option;
-                        this.detected = option.range;
-                        this.replaceAt = null;
-                        Object.assign(st, readSelection(option.range));
-                        cleared = false;
-                        durationLock = 0;
-                        el.dataset.editKind = kind;
-                        for (const tab of fieldRow.children) {
-                            tab.setAttribute("aria-pressed", String(tab === button));
-                        }
-                        render();
-                        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-                            for (const node of [resultOutput, grid]) {
-                                node.getAnimations().forEach(animation => animation.cancel());
-                                node.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
-                            }
-                        }
-                    };
-                    fieldRow.append(button);
-                }
-            }
             const bodyEl = document.createElement("div");
             bodyEl.className = "dotpm-dm-body";
+            bodyEl.id = "dotpm-dm-calendar-panel";
+            bodyEl.hidden = true;
             const cal = document.createElement("div");
             cal.className = "dotpm-dm-cal";
             const side = document.createElement("div");
@@ -3811,7 +3859,6 @@ async function installDatePicker({ plugin, app, obsidian }) {
             gSteps.className = "dotpm-dm-group";
             const dateColumn = document.createElement("div");
             dateColumn.className = "dotpm-dm-date-column";
-            if (fieldRow) dateColumn.append(fieldRow);
             dateColumn.append(cal);
             bodyEl.append(dateColumn, side);
             el.appendChild(bodyEl);
@@ -3997,10 +4044,49 @@ async function installDatePicker({ plugin, app, obsidian }) {
 
             const bottom = document.createElement("div");
             bottom.className = "dotpm-dm-bottom";
-            const resultRow = document.createElement("div");
-            resultRow.className = "dotpm-dm-result-row";
+            const suggestions = document.createElement("div");
+            suggestions.id = "dotpm-dm-input-suggestions";
+            suggestions.className = "dotpm-dm-input-suggestions";
+            suggestions.setAttribute("role", "group");
+            suggestions.setAttribute("aria-label", "日期输入候选");
+            suggestions.hidden = true;
             const resultEntry = document.createElement("div");
             resultEntry.className = "dotpm-dm-result-entry";
+            const kindLabels = { plan: "计划", ...InlineTaskState.STATE_LABEL };
+            const kindNames = ["plan", "start", "done", "hold", "cancel"];
+            const canSwitchKind = !this.replaceAt && context?.options.some(option => option.hasRecord !== false);
+            const kindControl = document.createElement(canSwitchKind ? "select" : "span");
+            kindControl.className = "dotpm-dm-kind-control";
+            if (canSwitchKind) {
+                const initial = context.selected;
+                el.dataset.editKind = initial.kind;
+                kindControl.dataset.role = "date-kind";
+                kindControl.setAttribute("aria-label", "时间类型");
+                for (const kind of kindNames) {
+                    const record = context.options.find(option => option.kind === kind);
+                    const option = document.createElement("option");
+                    option.value = kind;
+                    option.textContent = kindLabels[kind];
+                    option.disabled = !record || (record.hasRecord === false && record !== initial);
+                    kindControl.append(option);
+                }
+                kindControl.value = initial.kind;
+                kindControl.onchange = () => {
+                    const option = context.options.find(item => item.kind === kindControl.value);
+                    if (!option || option === context.selected) return;
+                    context.selected = option;
+                    this.detected = option.range;
+                    Object.assign(st, readSelection(option.range));
+                    cleared = false;
+                    durationLock = 0;
+                    el.dataset.editKind = option.kind;
+                    hideSuggestions();
+                    render();
+                };
+            } else {
+                kindControl.textContent = kindLabels[this.detected?.taskDate || "plan"];
+                el.dataset.editKind = this.detected?.taskDate || "plan";
+            }
             const resultOutput = document.createElement("div");
             resultOutput.className = "dotpm-dm-result-output";
             resultOutput.dataset.role = "resolved-date";
@@ -4011,6 +4097,8 @@ async function installDatePicker({ plugin, app, obsidian }) {
             prevBox.spellcheck = false;
             prevBox.className = "dotpm-dm-preview";
             prevBox.setAttribute("aria-label", "用自然语言输入日期时间");
+            prevBox.setAttribute("aria-description", "回车写入日期，向下方向键查看候选或打开日历");
+            prevBox.setAttribute("aria-controls", suggestions.id);
             prevBox.placeholder = "输入日期或时间，如：明天下午3点";
             prevBox.title = "支持自然日期、简写日期、起止时间及持续时长";
             prevBox.dataset.role = "preview";
@@ -4036,12 +4124,10 @@ async function installDatePicker({ plugin, app, obsidian }) {
             cancel.textContent = "取消";
             const ok = document.createElement("button");
             ok.className = "dotpm-dm-primary";
-            ok.textContent = "确定";
+            ok.textContent = this.anchorEl || (this.detected && !this.replaceAt && context?.selected.hasRecord !== false) ? "应用" : "写入";
+            ok.title = "按 Enter 写入日期";
             ok.dataset.role = "ok";
             foot.append(cancel, ok);
-            resultEntry.append(prevBox, copy, clear);
-            resultRow.append(resultEntry, resultOutput);
-            el.insertBefore(resultRow, bodyEl);
             const toggleTime = document.createElement("button");
             toggleTime.type = "button";
             toggleTime.className = "dotpm-dm-ghost dotpm-dm-toggle-time";
@@ -4053,19 +4139,84 @@ async function installDatePicker({ plugin, app, obsidian }) {
             toggleIcon.setAttribute("aria-hidden", "true");
             const toggleLabel = document.createTextNode("设置时间");
             toggleTime.append(toggleIcon, toggleLabel);
-            toggleTime.onclick = () => {
-                const expanded = side.inert;
+            const setTimeOpen = (expanded) => {
                 if (!expanded && side.contains(document.activeElement)) toggleTime.focus();
                 side.inert = !expanded;
                 el.classList.add("has-time-motion");
                 el.classList.toggle("is-time-open", expanded);
                 toggleTime.setAttribute("aria-expanded", String(expanded));
                 toggleLabel.textContent = expanded ? "收起时间" : "设置时间";
-                const popupChrome = el.offsetWidth - bodyEl.offsetWidth;
-                this.place(dateColumn.offsetWidth + (expanded ? timeContent.offsetWidth : 0) + popupChrome);
             };
-            bottom.append(toggleTime, foot);
-            el.append(bottom);
+            toggleTime.onclick = () => {
+                const expanded = side.inert;
+                setTimeOpen(expanded);
+                const popupChrome = el.offsetWidth - bodyEl.offsetWidth;
+                const stacked = window.matchMedia("(max-width: 560px)").matches;
+                this.place(stacked ? el.offsetWidth : dateColumn.offsetWidth + (expanded ? timeContent.offsetWidth : 0) + popupChrome);
+            };
+            const toggleCalendar = document.createElement("button");
+            toggleCalendar.type = "button";
+            toggleCalendar.className = "dotpm-dm-ghost dotpm-dm-toggle-calendar";
+            toggleCalendar.dataset.role = "toggle-calendar";
+            toggleCalendar.setAttribute("aria-controls", bodyEl.id);
+            toggleCalendar.setAttribute("aria-expanded", "false");
+            const calendarIcon = document.createElement("span");
+            obsidian.setIcon(calendarIcon, "calendar-days");
+            calendarIcon.setAttribute("aria-hidden", "true");
+            toggleCalendar.append(calendarIcon, document.createTextNode("日历"));
+            const toggleHelp = document.createElement("button");
+            toggleHelp.type = "button";
+            toggleHelp.className = "dotpm-dm-ghost dotpm-dm-toggle-help";
+            toggleHelp.dataset.role = "toggle-help";
+            toggleHelp.textContent = "？";
+            toggleHelp.title = "日期输入示例";
+            toggleHelp.setAttribute("aria-label", "日期输入示例");
+            toggleHelp.setAttribute("aria-controls", "dotpm-dm-date-help");
+            toggleHelp.setAttribute("aria-expanded", "false");
+            const helpPanel = document.createElement("div");
+            helpPanel.id = "dotpm-dm-date-help";
+            helpPanel.className = "dotpm-dm-date-help";
+            helpPanel.dataset.role = "date-help";
+            helpPanel.setAttribute("role", "region");
+            helpPanel.setAttribute("aria-label", "日期输入示例和识别结果");
+            helpPanel.tabIndex = 0;
+            helpPanel.hidden = true;
+            const setHelpOpen = (expanded) => {
+                if (expanded) hideSuggestions();
+                if (expanded && !helpPanel.hasChildNodes()) renderDateHelp(helpPanel);
+                helpPanel.hidden = !expanded;
+                toggleHelp.setAttribute("aria-expanded", String(expanded));
+                if (expanded) helpPanel.focus({ preventScroll: true });
+                else if (helpPanel.contains(document.activeElement)) toggleHelp.focus();
+            };
+            const setCalendarOpen = (expanded) => {
+                if (expanded) hideSuggestions();
+                if (expanded && !helpPanel.hidden) setHelpOpen(false);
+                if (!expanded) {
+                    if (bodyEl.contains(document.activeElement) || pickerTools.contains(document.activeElement)) toggleCalendar.focus();
+                    if (!side.inert) setTimeOpen(false);
+                    el.classList.remove("has-time-motion");
+                }
+                bodyEl.hidden = !expanded;
+                pickerTools.hidden = !expanded;
+                toggleCalendar.setAttribute("aria-expanded", String(expanded));
+                if (expanded) render();
+                this.place();
+            };
+            toggleCalendar.onclick = () => setCalendarOpen(bodyEl.hidden);
+            toggleHelp.onclick = () => {
+                if (helpPanel.hidden && !bodyEl.hidden) setCalendarOpen(false);
+                setHelpOpen(helpPanel.hidden);
+                this.place();
+            };
+            const pickerTools = document.createElement("div");
+            pickerTools.className = "dotpm-dm-picker-tools";
+            pickerTools.hidden = true;
+            pickerTools.append(toggleTime, copy, clear);
+            resultEntry.append(kindControl, prevBox, toggleHelp, toggleCalendar);
+            bottom.append(resultOutput, foot);
+            el.prepend(resultEntry, bottom, suggestions);
+            el.append(pickerTools, helpPanel);
 
             const targetDate = () => (st.target === "end" ? st.end : st.start);
             const setTargetDate = (d) => {
@@ -4085,7 +4236,14 @@ async function installDatePicker({ plugin, app, obsidian }) {
                 if (withTime) return e ? `${fmt(s)}~${sameDay(s, e) ? hm(e) : fmt(e)}` : fmt(s);
                 return e ? `${dstr(s)}~${dstr(e)}` : dstr(s);
             };
-            const previewToken = () => cleared ? "未设置日期" : st.deadlineOnly ? "截止 " + token().slice(1) : token();
+            const previewToken = () => {
+                if (cleared) return "未设置日期";
+                const kind = this.detected?.taskDate || "plan";
+                const result = st.deadlineOnly
+                    ? describePickerDate(st.end, null, st.withTime, now.getFullYear())
+                    : describePickerDate(st.start, st.end, st.withTime, now.getFullYear());
+                return (st.deadlineOnly ? "截止" : kindLabels[kind]) + " · " + result;
+            };
 
             let editingResult = false;
             const friendlyInput = () => {
@@ -4113,7 +4271,13 @@ async function installDatePicker({ plugin, app, obsidian }) {
                 }
                 const result = parsePickerInput(value, inputAnchor, inputBaseDate);
                 if (result.error) return invalid(result.error);
-                if (this.detected?.valueOnly && (result.deadline || result.end)) return invalid("状态记录只接受单个时间点");
+                if (this.detected?.valueOnly && (result.deadline || result.end)) {
+                    if (result.end && result.withTime) {
+                        const end = sameDay(result.start, result.end) ? hm(result.end) : fmt(result.end);
+                        return invalid(fmt(result.start) + " – " + end + " 是计划区间，状态记录请选择其中一个时刻");
+                    }
+                    return invalid("状态记录只接受单个时间点");
+                }
                 if (this.detected?.taskDate && !result.withTime) return invalid("状态记录需要包含时刻");
                 cleared = false; durationLock = result.duration;
                 st.start = result.start;
@@ -4128,16 +4292,127 @@ async function installDatePicker({ plugin, app, obsidian }) {
                 prevBox.title = "自然输入会转换为下方标准格式，确定后写入";
                 return true;
             };
+            const hideSuggestions = () => {
+                if (suggestions.contains(document.activeElement)) prevBox.focus({ preventScroll: true });
+                suggestions.hidden = true;
+                suggestions.replaceChildren();
+            };
+            const refreshSuggestions = () => {
+                const wasVisible = !suggestions.hidden;
+                const input = prevBox.value.normalize("NFKC").trim().toLowerCase();
+                const choices = [];
+                const candidates = new Set();
+                const pointOnly = !!this.detected?.valueOnly;
+                if (input && helpPanel.hidden && bodyEl.hidden) {
+                    const normalized = normalizePickerInput(input);
+                    const offset = /^(.+?),\s*([\d零〇一二两三四五六七八九十]*)\s*(.*)$/.exec(input);
+                    const spokenDuration = /^(.*?)(持续|耗时)\s*([\d零〇一二两三四五六七八九十]*)\s*([^\d]*)$/.exec(input);
+                    const weekday = /^(?:本|这|下|上)?(?:周|星期|礼拜)(末)?$/.exec(input);
+                    const period = /(凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|晚间)$/.exec(normalized)?.[1];
+                    const minutes = /\d{1,2}:(\d?)$/.exec(input);
+                    const unfinishedRange = /^(.*?)[~至到→–—]$/.exec(input);
+                    if (spokenDuration && !pointOnly) {
+                        const [, base, label, quantity, suffix] = spokenDuration;
+                        for (const unit of ["小时", "分钟", "天"]) {
+                            if (unit.startsWith(suffix) && unit !== suffix) candidates.add(base + label + (quantity || "3") + unit);
+                        }
+                    } else if (offset) {
+                        const [, base, quantity, suffix] = offset;
+                        for (const unit of ["小时内", "小时后", "小时前", "分钟内", "分钟后", "分钟前"]) {
+                            if (unit.startsWith(suffix) && unit !== suffix) candidates.add(base + "，" + (quantity || "3") + unit);
+                        }
+                    } else if (weekday) {
+                        const prefix = weekday[1] ? input.slice(0, -1) : input;
+                        for (const day of weekday[1] ? "六日" : "一二三四五六日") {
+                            candidates.add(prefix + day + (pointOnly ? " " + hm(inputBaseDate) : ""));
+                        }
+                    } else if (period) {
+                        const times = /晚上|晚间/.test(period) ? [8, 9, 10] :
+                            /下午|傍晚/.test(period) ? [3, 5, 6] : period === "中午" ? [12, 1] : [8, 9, 10];
+                        for (const hour of times) candidates.add(input + hour + "点");
+                    } else if (minutes) {
+                        const suffixes = minutes[1]
+                            ? Array.from({ length: 10 }, (_, index) => minutes[1] + index)
+                            : ["00", "15", "30", "45"];
+                        for (const minute of suffixes) candidates.add(input.slice(0, input.length - minutes[1].length) + minute);
+                    } else if (unfinishedRange && !pointOnly) {
+                        const first = parsePickerInput(unfinishedRange[1], inputAnchor, inputBaseDate);
+                        if (first.withTime && !first.end && !first.deadline) {
+                            for (const step of [30, 60, 120]) {
+                                const end = new Date(first.start.getTime() + step * 60000);
+                                const minute = pad(end.getMinutes());
+                                const hour = end.getHours();
+                                candidates.add(input + (hour % 12 || 12) + ":" + minute + (hour < 12 ? "am" : "pm"));
+                            }
+                        }
+                    } else if (/^\d{1,2}\/$/.test(input)) {
+                        const month = Number(input.slice(0, -1));
+                        const lastDay = new Date(inputAnchor.getFullYear(), month, 0).getDate();
+                        const day = Math.min(lastDay, inputBaseDate.getDate());
+                        for (const value of new Set([day, day + 1, 1])) {
+                            candidates.add(input + value + (pointOnly ? " " + hm(inputBaseDate) : ""));
+                        }
+                    } else {
+                        const result = parsePickerInput(input, inputAnchor, inputBaseDate);
+                        if (result.start && !result.end && !result.deadline) {
+                            if (!result.withTime) {
+                                candidates.add(input + " " + hm(inputBaseDate));
+                                candidates.add(input + "，3小时后");
+                                candidates.add(input + "，3小时内");
+                            } else if (!pointOnly && !/[前后内]$/.test(input)) {
+                                candidates.add(input + " 持续30分钟");
+                                candidates.add(input + " 持续3小时");
+                            }
+                        }
+                    }
+                    if (!candidates.size) for (const example of [
+                        "今天", "明天", "明早9点", "明晚8点", "明天下午3点", "后天", "下周一",
+                        "现在", "30分钟后", "下午3点", "上午9点", "截止 今天", "截止 今天17:00", "截止 明天",
+                    ]) {
+                        if (example !== input && example.startsWith(input)) candidates.add(example);
+                    }
+                    for (const text of candidates) {
+                        const result = parsePickerInput(text, inputAnchor, inputBaseDate);
+                        if (!result.start || (pointOnly && (!result.withTime || result.end || result.deadline))) continue;
+                        choices.push({ text, result });
+                        if (choices.length === 3) break;
+                    }
+                }
+                suggestions.replaceChildren();
+                for (const { text, result } of choices) {
+                    const button = suggestions.createEl("button", { attr: { type: "button" } });
+                    button.createSpan({ text, cls: "dotpm-dm-suggestion-input" });
+                    button.createSpan({
+                        cls: "dotpm-dm-suggestion-result",
+                        text: (result.deadline ? "截止 " : "") +
+                            describePickerDate(result.start, result.end, result.withTime, inputAnchor.getFullYear()),
+                    });
+                    button.onclick = () => {
+                        prevBox.value = text;
+                        prevBox.focus({ preventScroll: true });
+                        prevBox.setSelectionRange(text.length, text.length);
+                        hideSuggestions();
+                        editingResult = true;
+                        try { if (parseResultInput()) render(); }
+                        finally { editingResult = false; }
+                        this.place();
+                    };
+                }
+                suggestions.hidden = choices.length === 0;
+                if (wasVisible || !suggestions.hidden) this.place();
+            };
             prevBox.addEventListener("input", event => {
                 if (event.isComposing) return;
                 editingResult = true;
                 try { if (parseResultInput()) render(); }
                 finally { editingResult = false; }
+                refreshSuggestions();
             });
             prevBox.addEventListener("compositionend", () => {
                 editingResult = true;
                 try { if (parseResultInput()) render(); }
                 finally { editingResult = false; }
+                refreshSuggestions();
             });
             prevBox.addEventListener("blur", () => {
                 editingResult = true;
@@ -4178,8 +4453,7 @@ async function installDatePicker({ plugin, app, obsidian }) {
                 const startIdx = first.getDay();
                 const base = new Date(st.vy, st.vm, 1 - startIdx);
                 grid.textContent = "";
-                const daysInMonth = new Date(st.vy, st.vm + 1, 0).getDate();
-                const rows = context ? 6 : Math.ceil((startIdx + daysInMonth) / 7);
+                const rows = bodyEl.hidden ? 0 : 6;
                 for (let i = 0; i < rows * 7; i++) {
                     const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
                     const b = document.createElement("button");
@@ -4256,7 +4530,7 @@ async function installDatePicker({ plugin, app, obsidian }) {
                     prevBox.value = friendlyInput();
                     prevBox.removeAttribute("aria-invalid");
                 }
-                resultOutput.textContent = cleared ? "未设置日期" : "标准格式  " + token();
+                resultOutput.textContent = previewToken();
                 resultOutput.classList.remove("is-invalid");
                 copy.disabled = cleared;
             };
@@ -4360,9 +4634,34 @@ async function installDatePicker({ plugin, app, obsidian }) {
             this.navigate = (event) => {
                 if (event.altKey || event.ctrlKey || event.metaKey) return false;
                 const active = document.activeElement;
+                if (!helpPanel.hidden && event.key === "Escape") {
+                    setHelpOpen(false);
+                    this.place();
+                    return true;
+                }
+                if (!suggestions.hidden && event.key === "Escape") {
+                    hideSuggestions();
+                    this.place();
+                    return true;
+                }
+                if (!suggestions.hidden && suggestions.contains(active) && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+                    const buttons = [...suggestions.children];
+                    const index = buttons.indexOf(active) + (event.key === "ArrowUp" ? -1 : 1);
+                    (buttons[index] || (index < 0 ? prevBox : active)).focus();
+                    return true;
+                }
+                if (active === prevBox && event.key === "ArrowDown" && !event.shiftKey) {
+                    if (!suggestions.hidden) {
+                        suggestions.firstElementChild?.focus();
+                        return true;
+                    }
+                    if (bodyEl.hidden) setCalendarOpen(true);
+                    calendarDay()?.focus({ preventScroll: true });
+                    return true;
+                }
                 if (event.key === "Tab") {
                     const day = calendarDay();
-                    const controls = [...el.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled)")]
+                    const controls = [...el.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), [data-role=date-help]")]
                         .filter(control => control.getClientRects().length && (!grid.contains(control) || control === day));
                     const index = controls.indexOf(active);
                     const step = event.shiftKey ? -1 : 1;
@@ -4521,7 +4820,7 @@ async function installDatePicker({ plugin, app, obsidian }) {
             // 点击面板内部不抢焦点：只有时间输入框和步长下拉需要真正获得焦点
             el.addEventListener("mousedown", (ev) => {
                 const t = ev.target;
-                if (t?.closest?.("select, .dotpm-dm-clock input, .dotpm-dm-result-row input, .dotpm-dm-dial")) return;
+                if (t?.closest?.("select, .dotpm-dm-clock input, .dotpm-dm-result-entry input, .dotpm-dm-dial, .dotpm-dm-date-help")) return;
                 ev.preventDefault();
                 if (this.target) {
                     const self = this;
@@ -4542,6 +4841,12 @@ async function installDatePicker({ plugin, app, obsidian }) {
             if (this.fixed) el.style.position = "fixed";
             this.host.appendChild(el);
             this.place();
+
+            // Let keyboard insertion start with typing. Badge edits retain their existing focus.
+            if (!this.anchorEl && (this.replaceAt || !this.detected || context?.selected.hasRecord === false)) {
+                prevBox.focus({ preventScroll: true });
+                prevBox.select();
+            }
 
             this.onDown = (ev) => { if (this.el && !this.el.contains(ev.target)) this.close(); };
             setTimeout(() => {
@@ -4628,6 +4933,7 @@ async function installDatePicker({ plugin, app, obsidian }) {
         const picker = currentPopover?.el;
         const confirm = e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
         if (picker?.isConnected && !e.isComposing) {
+            if (confirm && picker.contains(e.target) && e.target?.matches?.("select, [data-role=date-help]")) return;
             const navigated = currentPopover.navigate?.(e);
             if (navigated || confirm || e.key === "Escape") {
                 e.preventDefault();
@@ -4636,7 +4942,7 @@ async function installDatePicker({ plugin, app, obsidian }) {
                     const button = e.target?.closest?.("button");
                     if (picker.contains(button) && !button.matches(".dotpm-dm-day")) button.click();
                     else picker.querySelector(".dotpm-dm-primary")?.click();
-                } else if (e.key === "Escape") currentPopover.close();
+                } else if (e.key === "Escape" && !navigated) currentPopover.close();
                 return;
             }
         }
