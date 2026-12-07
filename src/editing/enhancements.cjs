@@ -126,7 +126,7 @@ function hideCompactTimeCard(badge, immediate = false) {
 }
 
 class CompactTaskTimeWidget extends WidgetType {
-  constructor(match, overdueDays) {
+  constructor(match, overdueDays, secondary) {
     super();
     const [, label, date, start, elapsed] = match;
     const days = [...date.matchAll(/(\d{4})-(\d{2})-(\d{2})/g)];
@@ -137,6 +137,7 @@ class CompactTaskTimeWidget extends WidgetType {
     else if (firstYear < currentYear) this.yearMarker = "↶";
     else if (firstYear > currentYear) this.yearMarker = "↷";
     this.kind = TIME_KIND[label];
+    this.secondary = secondary;
     this.deadlineOnly = label === "计划" && date.startsWith("~");
     this.label = this.deadlineOnly ? "截止" : label;
     this.shortDates = days.map(([, , month, day]) => Number(month) + "/" + Number(day));
@@ -155,7 +156,7 @@ class CompactTaskTimeWidget extends WidgetType {
 
   eq(other) {
     return this.kind === other.kind && this.label === other.label && this.dateOffset === other.dateOffset &&
-      this.yearMarker === other.yearMarker &&
+      this.yearMarker === other.yearMarker && this.secondary === other.secondary &&
       this.details.join("\n") === other.details.join("\n");
   }
 
@@ -163,6 +164,7 @@ class CompactTaskTimeWidget extends WidgetType {
     const doc = view.dom.ownerDocument;
     const badge = doc.createElement("span");
     badge.className = "pm-time pm-time--markdown pm-time--" + this.kind + " dotpm-time-compact";
+    if (this.secondary) badge.classList.add("pm-task-time-secondary");
     if (this.yearMarker) badge.dataset.yearMarker = this.yearMarker;
     badge.textContent = this.label + " " + this.shortDates.join("~");
     if (this.overdue) badge.classList.add("dotpm-time-overdue");
@@ -221,7 +223,7 @@ function usesCompactTime(view) {
   return !!view.dom.closest(".dotpm-live-native, .markdown-source-view.is-live-preview");
 }
 
-function timeDecorations(view, { showRunningTime, runningTimeRefreshSeconds }, tasks, compact) {
+function timeDecorationRanges(view, { showRunningTime, runningTimeRefreshSeconds }, tasks, compact, changedLines) {
   const { progress } = tasks;
   const ranges = [];
   const seen = new Set();
@@ -233,7 +235,7 @@ function timeDecorations(view, { showRunningTime, runningTimeRefreshSeconds }, t
     for (let pos = from; pos <= to;) {
       const line = view.state.doc.lineAt(pos);
       pos = line.to + 1;
-      if (seen.has(line.number)) continue;
+      if (seen.has(line.number) || (changedLines && !changedLines.has(line.number))) continue;
       seen.add(line.number);
       const tabs = embedded && /^(\t+)[-*+][ \t]+/.exec(line.text)?.[1];
       if (tabs) {
@@ -252,6 +254,9 @@ function timeDecorations(view, { showRunningTime, runningTimeRefreshSeconds }, t
       const matches = [...line.text.matchAll(TIME_MARKER)];
       const status = matches.findLast(match => match[1] !== "计划");
       const isTask = TASK_LINE.test(line.text);
+      const legacyStatus = isTask && matches.length > 0 && !status &&
+        line.text.search(InlineTaskState.STATE_SPAN) !== -1;
+      const preferred = status ?? (legacyStatus ? null : matches.at(-1));
       let showOverdue = false;
       if (isTask) {
         if (compact && matches.some(match => match[1] === "计划" && match[2].includes("~"))) {
@@ -280,7 +285,9 @@ function timeDecorations(view, { showRunningTime, runningTimeRefreshSeconds }, t
         const editing = view.state.selection.ranges.some(range => range.from < end && range.to > start);
         if (compact && !editing) {
           const overdue = showOverdue && match[1] === "计划" ? plannedOverdueDays(match[2], today) : 0;
-          ranges.push(Decoration.replace({ widget: new CompactTaskTimeWidget(match, overdue) }).range(start, end));
+          ranges.push(Decoration.replace({
+            widget: new CompactTaskTimeWidget(match, overdue, isTask && match !== preferred),
+          }).range(start, end));
           continue;
         }
         ranges.push(Decoration.mark({ class: "pm-time pm-time--markdown pm-time--" + TIME_KIND[match[1]] })
@@ -295,7 +302,7 @@ function timeDecorations(view, { showRunningTime, runningTimeRefreshSeconds }, t
       }
     }
   }
-  return Decoration.set(ranges, true);
+  return ranges;
 }
 
 class InlineTaskState {
@@ -777,6 +784,12 @@ function taskLineStructure(text) {
   return prefix + "/" + task.current + "/" + (task.automaticState || "") + "/" + blank;
 }
 
+function isUnindentedParagraph(line) {
+  // A non-list line at column zero clears the task-tree stack. Joining or
+  // splitting two such lines leaves the stack in the same state.
+  return /^\S/.test(line.text) && !taskLineStructure(line.text);
+}
+
 const reconcileEditedTasks = EditorState.transactionFilter.of(transaction => {
   const userEdit = ["input", "insert", "delete", "move"].some(event => transaction.isUserEvent(event));
   if (!transaction.docChanged || !userEdit || transaction.isUserEvent("input.time")) {
@@ -788,7 +801,14 @@ const reconcileEditedTasks = EditorState.transactionFilter.of(transaction => {
   transaction.changes.iterChangedRanges((oldFrom, oldTo, from, to) => {
     const oldLine = previous.lineAt(oldFrom);
     const newLine = doc.lineAt(from);
-    if (oldTo > oldLine.to || to > newLine.to || taskLineStructure(oldLine.text) !== taskLineStructure(newLine.text)) {
+    if (oldTo > oldLine.to || to > newLine.to) {
+      const oldEnd = previous.lineAt(oldTo);
+      const newEnd = doc.lineAt(to);
+      if (oldEnd.number > oldLine.number + 1 || newEnd.number > newLine.number + 1 ||
+          ![oldLine, oldEnd, newLine, newEnd].every(isUnindentedParagraph)) {
+        structureChanged = true;
+      }
+    } else if (taskLineStructure(oldLine.text) !== taskLineStructure(newLine.text)) {
       structureChanged = true;
     }
   });
@@ -993,13 +1013,46 @@ const taskSelectionClipboard = Prec.high(EditorView.domEventHandlers({
   cut: writeTaskSelectionToClipboard,
 }));
 
+function embeddedEditImpact(update, progress) {
+  let recalculate = false;
+  const changedLines = new Set();
+  const oldDoc = update.startState.doc;
+  const doc = update.state.doc;
+  update.changes.iterChangedRanges((oldFrom, oldTo, from, to) => {
+    const before = oldDoc.lineAt(oldFrom);
+    const after = doc.lineAt(from);
+    if (oldTo > before.to || to > after.to ||
+        taskLineStructure(before.text) !== taskLineStructure(after.text) ||
+        /^\s*/.exec(before.text)[0] !== /^\s*/.exec(after.text)[0] ||
+        /^\s*$/.test(before.text) !== /^\s*$/.test(after.text) ||
+        (oldDoc.line(1).text === "---" || doc.line(1).text === "---") &&
+          (before.number === 1 || /^(?:---|\.\.\.)\s*$/.test(before.text) || /^(?:---|\.\.\.)\s*$/.test(after.text))) {
+      recalculate = true;
+    }
+    if (progress.children.has(before.number) ||
+        [before.text, after.text].some(text => text.search(TIME_MARKER) !== -1 || TASK_CLOCK.test(text))) {
+      changedLines.add(after.number);
+    }
+  });
+  return { recalculate, changedLines };
+}
+
+function addTimeSelectionLines({ doc, selection }, addLine) {
+  for (const range of selection.ranges) {
+    const line = doc.lineAt(range.from);
+    if (range.to > line.to) return false;
+    if (line.text.search(TIME_MARKER) !== -1) addLine(line);
+  }
+  return true;
+}
+
 function createInlineTimeExtension(plugin) {
   return ViewPlugin.fromClass(class {
     constructor(view) {
       this.tasks = new InlineTaskState(view);
       this.updateProgress(view);
       this.compact = usesCompactTime(view);
-      this.decorations = timeDecorations(view, plugin.settings, this.tasks, this.compact);
+      this.decorations = Decoration.set(timeDecorationRanges(view, plugin.settings, this.tasks, this.compact), true);
       plugin.inlineTimeViews.add(view);
     }
     destroy() {
@@ -1015,14 +1068,32 @@ function createInlineTimeExtension(plugin) {
       const refresh = update.transactions.some(transaction =>
         transaction.effects.some(effect => effect.is(refreshInlineTime))
       );
-      if (update.docChanged || update.startState.tabSize !== update.state.tabSize) {
+      const embedded = !!update.view.dom.closest(".dotpm-live-native");
+      const edit = embedded && update.docChanged ? embeddedEditImpact(update, this.progress) : null;
+      const recalculate = (edit?.recalculate ?? update.docChanged) || update.startState.tabSize !== update.state.tabSize;
+      if (recalculate) {
         this.updateProgress(update.view);
       }
       const compact = usesCompactTime(update.view);
-      if (update.docChanged || update.viewportChanged || update.startState.tabSize !== update.state.tabSize || refresh ||
-          compact !== this.compact || (update.selectionSet && compact)) {
+      const viewportMoved = embedded ? update.viewportMoved ?? update.viewportChanged : update.viewportChanged;
+      const changedLines = edit?.changedLines ?? new Set();
+      const doc = update.state.doc;
+      const selectionChanged = update.selectionSet && compact;
+      const rebuildForSelection = selectionChanged && (!embedded ||
+        !addTimeSelectionLines(update.startState, line => changedLines.add(doc.lineAt(update.changes.mapPos(line.from)).number)) ||
+        !addTimeSelectionLines(update.state, line => changedLines.add(line.number)));
+      if (recalculate || viewportMoved || refresh || compact !== this.compact || rebuildForSelection) {
         this.compact = compact;
-        this.decorations = timeDecorations(update.view, plugin.settings, this.tasks, compact);
+        this.decorations = Decoration.set(timeDecorationRanges(update.view, plugin.settings, this.tasks, compact), true);
+      } else {
+        if (update.docChanged) this.decorations = this.decorations.map(update.changes);
+        if (changedLines.size) {
+          this.decorations = this.decorations.update({
+            filter: from => !changedLines.has(doc.lineAt(from).number),
+            add: timeDecorationRanges(update.view, plugin.settings, this.tasks, compact, changedLines),
+            sort: true,
+          });
+        }
       }
     }
   }, { decorations: extension => extension.decorations });
@@ -1691,6 +1762,18 @@ class EditingEnhancements {
         }
         fragment.append(text.slice(end));
         node.replaceWith(fragment);
+      }
+      const rows = new Map();
+      for (const badge of root.querySelectorAll(".pm-time")) {
+        const row = badge.closest("li.task-list-item");
+        if (!row || badge.closest("li") !== row) continue;
+        const badges = rows.get(row) ?? [];
+        badges.push(badge);
+        rows.set(row, badges);
+      }
+      for (const badges of rows.values()) {
+        const preferred = badges.findLast(badge => !badge.classList.contains("pm-time--plan")) ?? badges.at(-1);
+        for (const badge of badges) badge.classList.toggle("pm-task-time-secondary", badge !== preferred);
       }
     });
 
@@ -2612,6 +2695,7 @@ class EmbeddedEditorBinding {
     const host = this.host = doc.createElement("div");
     host.className = "dotpm-live-editor-host dotpm-live-native";
     const sidebar = this.sec.closest(".pm-task-detail");
+    this.inTaskPanel = !!sidebar;
     if (!sidebar) {
       host.style.maxHeight = this.plugin.settings.maxHeight + "px";
       const rememberedHeight = this.plugin.settings.descriptionHeight;
@@ -2644,10 +2728,16 @@ class EmbeddedEditorBinding {
 
     const onUpdate = native.onUpdate;
     native.onUpdate = (update, changed) => {
-      if (update.docChanged) this.flush();
+      if (update.docChanged && !this.syncing) {
+        if (!this.inTaskPanel) this.flush();
+        else if (!update.view.composing) this.markPanelEdit();
+      }
       onUpdate.call(native, update, changed);
       if (update.docChanged || update.transactions.some(transaction => transaction.effects.length)) {
-        this.rememberFolds();
+        if (this.inTaskPanel) {
+          this.win.clearTimeout(this.foldTimer);
+          this.foldTimer = this.win.setTimeout(() => this.rememberFolds(), 400);
+        } else this.rememberFolds();
       }
     };
     native.load();
@@ -2675,6 +2765,12 @@ class EmbeddedEditorBinding {
       if (!this.syncing) this.pushToView(this.ta.value);
     };
     this.ta.addEventListener("input", this.onTaInput);
+    if (this.inTaskPanel) {
+      this.onHostFlush = () => this.flush();
+      this.onCompositionEnd = () => this.markPanelEdit();
+      this.ta.addEventListener("pm-flush-description", this.onHostFlush);
+      this.view.contentDOM.addEventListener("compositionend", this.onCompositionEnd);
+    }
     this.onFocus = () => {
       const workspace = this.app.workspace;
       if (workspace.activeEditor !== owner) {
@@ -2694,8 +2790,13 @@ class EmbeddedEditorBinding {
       }
       this.expose();
     };
-    this.onBlur = () => this.releaseActiveEditor();
+    this.onBlur = () => {
+      this.flushRepeatBackspace();
+      this.releaseActiveEditor();
+    };
     this.onKeyDown = (event) => {
+      if (this.queueRepeatBackspace(event)) return;
+      this.flushRepeatBackspace();
       if (event.key === "Enter" && !event.defaultPrevented && !event.isComposing &&
           !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
           this.view.contentDOM.contains(event.target)) {
@@ -2743,6 +2844,12 @@ class EmbeddedEditorBinding {
     this.view.contentDOM.addEventListener("focus", this.onFocus);
     this.view.contentDOM.addEventListener("blur", this.onBlur);
     host.addEventListener("keydown", this.onKeyDown, true);
+    if (sidebar) {
+      this.onRepeatBackspaceBoundary = () => this.flushRepeatBackspace();
+      for (const event of ["keyup", "pointerdown", "beforeinput", "compositionstart", "cut", "paste"]) {
+        host.addEventListener(event, this.onRepeatBackspaceBoundary, true);
+      }
+    }
     this.onSectionDrop = (event) => {
       if (!host.contains(event.target)) this.onDrop(event);
     };
@@ -2940,7 +3047,8 @@ class EmbeddedEditorBinding {
           this.syncing = true;
           v.dispatch({ changes: { from: line.from, insert }, selection: { anchor: v.state.selection.main.head + insert.length } });
           this.syncing = false;
-          this.flush();
+          if (this.inTaskPanel) this.markPanelEdit();
+          else this.flush();
         } catch (e) { this.syncing = false; }
       },
       setCursor: (pos) => {
@@ -2961,7 +3069,8 @@ class EmbeddedEditorBinding {
       },
       setValue: (value) => {
         this.pushToView(value);
-        this.flush();
+        if (this.inTaskPanel) this.markPanelEdit();
+        else this.flush();
       },
       isActive: () => !!this.view?.dom.isConnected,
     };
@@ -2978,8 +3087,65 @@ class EmbeddedEditorBinding {
   }
 
 
+  markPanelEdit() {
+    this.ta.dispatchEvent(new this.win.Event("pm-description-edited"));
+  }
+
+  queueRepeatBackspace(event) {
+    if (!this.inTaskPanel || event.key !== "Backspace" || !event.repeat || event.defaultPrevented ||
+        event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        !this.view.contentDOM.contains(event.target) || this.view.composing) return false;
+    const { doc, selection, readOnly } = this.view.state;
+    if (readOnly || selection.ranges.length !== 1 || !selection.main.empty) return false;
+    const head = selection.main.head;
+    const line = doc.lineAt(head);
+    const pending = this.repeatBackspace;
+    if (pending && (pending.doc !== doc || pending.to !== head)) return false;
+    const from = pending?.from ?? head;
+    // Keep Markdown delimiters, list prefixes, table cells and date tokens on
+    // Obsidian's normal key path. The fast path removes only whole text clusters.
+    if (from <= line.from || !/^\p{L}/u.test(line.text) ||
+        /[|*_`~<>\[\]\\@%]/.test(line.text) ||
+        /(?:^|\s)(?:https?:\/\/|www\.)/i.test(line.text)) return false;
+    const previous = line.from + findClusterBreak(line.text, from - line.from, false);
+    if (previous === line.from) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (pending) {
+      pending.from = previous;
+    } else {
+      this.repeatBackspace = {
+        doc, from: previous, to: head,
+        frame: this.win.requestAnimationFrame(() => this.flushRepeatBackspace()),
+        timeout: this.win.setTimeout(() => this.flushRepeatBackspace(), 34),
+      };
+      // If the panel closes before the next frame, its save path must still
+      // flush these accepted keystrokes.
+      this.markPanelEdit();
+    }
+    return true;
+  }
+
+  flushRepeatBackspace() {
+    const pending = this.repeatBackspace;
+    if (!pending) return;
+    this.repeatBackspace = null;
+    this.win.cancelAnimationFrame(pending.frame);
+    this.win.clearTimeout(pending.timeout);
+    const { doc, selection, readOnly } = this.view.state;
+    if (readOnly || doc !== pending.doc || selection.ranges.length !== 1 ||
+        !selection.main.empty || selection.main.head !== pending.to) return;
+    this.view.dispatch({
+      changes: { from: pending.from, to: pending.to },
+      selection: { anchor: pending.from },
+      userEvent: "delete.backward",
+      scrollIntoView: true,
+    });
+  }
+
   flush() {
     if (this.syncing || !this.ta.isConnected) return;
+    this.flushRepeatBackspace();
     const value = this.view.state.doc.toString();
     if (this.ta.value === value) return;
     this.syncing = true;
@@ -2988,7 +3154,8 @@ class EmbeddedEditorBinding {
       // The caret belongs to the embedded editor. Keep the hidden textarea
       // from opening a second QuickAdd date picker on a synthetic input.
       this.ta.setSelectionRange(0, 0);
-      this.ta.dispatchEvent(new this.win.Event("input", { bubbles: true }));
+      if (this.inTaskPanel) this.ta.dispatchEvent(new this.win.Event("pm-description-synced"));
+      else this.ta.dispatchEvent(new this.win.Event("input", { bubbles: true }));
     } finally {
       this.syncing = false;
     }
@@ -3031,6 +3198,8 @@ class EmbeddedEditorBinding {
 
   destroy() {
     this.win.clearTimeout(this.dateTimer);
+    this.win.clearTimeout(this.foldTimer);
+    if (this.inTaskPanel && this.view) this.flush();
     this.rememberFolds();
     this.resizeCleanup?.forEach(cleanup => cleanup());
     if (this.progressLabel) {
@@ -3040,6 +3209,13 @@ class EmbeddedEditorBinding {
     }
     this.releaseActiveEditor();
     this.ta.removeEventListener("input", this.onTaInput);
+    if (this.inTaskPanel) {
+      this.ta.removeEventListener("pm-flush-description", this.onHostFlush);
+      this.view?.contentDOM.removeEventListener("compositionend", this.onCompositionEnd);
+      for (const event of ["keyup", "pointerdown", "beforeinput", "compositionstart", "cut", "paste"]) {
+        this.host?.removeEventListener(event, this.onRepeatBackspaceBoundary, true);
+      }
+    }
     this.view?.contentDOM.removeEventListener("focus", this.onFocus);
     this.view?.contentDOM.removeEventListener("blur", this.onBlur);
     this.host?.removeEventListener("keydown", this.onKeyDown, true);

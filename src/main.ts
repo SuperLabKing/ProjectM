@@ -1,4 +1,4 @@
-import { MarkdownView, Notice, Platform, Plugin, WorkspaceLeaf, type ViewState } from 'obsidian'
+import { MarkdownView, Notice, Platform, Plugin, WorkspaceLeaf, type OpenViewState, type ViewState } from 'obsidian'
 import {
   DEFAULT_PALETTE_COLOR,
   DEFAULT_SETTINGS,
@@ -425,12 +425,12 @@ export default class PMPlugin extends Plugin {
   }
 
   /** Opens a note in Obsidian's own editor, in a new tab unless given a leaf, where the swap leaves it alone. */
-  async openAsMarkdown(path: string, leaf?: WorkspaceLeaf): Promise<void> {
+  async openAsMarkdown(path: string, leaf?: WorkspaceLeaf, state?: OpenViewState): Promise<void> {
     const file = this.app.vault.getFileByPath(path)
     if (!file) return
     const target = leaf ?? this.app.workspace.getLeaf('tab')
     this.markdownEscapes.set(target, path)
-    await target.openFile(file)
+    await target.openFile(file, state)
   }
 
   /** Opens project notes, and task notes when tasks open in a tab, in our views before a markdown view is built. */

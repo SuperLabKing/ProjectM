@@ -19,7 +19,7 @@ export class TaskDetailPanel {
   private widthMotion = 0
   private expanded = false
   private editor: Pick<TaskEditor, 'flush' | 'handleClose'> | null = null
-  private closingEditor: Pick<TaskEditor, 'handleClose'> | null = null
+  private visibilityMotion: Animation | null = null
   private taskKey: string | null = null
   private rowId: string | null = null
   private request = 0
@@ -165,13 +165,42 @@ export class TaskDetailPanel {
     after?.()
   }
 
-  private disposeClosingEditor(): void {
-    const editor = this.closingEditor
-    this.closingEditor = null
-    editor?.handleClose()
+  private cancelVisibilityMotion(): void {
+    this.visibilityMotion?.cancel()
+    this.visibilityMotion = null
+  }
+
+  private async animateVisibility(opening: boolean): Promise<void> {
+    this.cancelVisibilityMotion()
+    if (this.panel.ownerDocument.hidden ||
+        this.panel.win.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const distance = this.panel.matches(':dir(rtl)') ? -16 : 16
+    const shown = { transform: 'translateX(0)', opacity: 1 }
+    const hidden = { transform: `translateX(${distance}px)`, opacity: 0 }
+    const motion = this.panel.animate(opening ? [hidden, shown] : [shown, hidden], {
+      duration: opening ? 180 : 150,
+      easing: 'cubic-bezier(.22,.72,.22,1)',
+      fill: opening ? 'none' : 'forwards'
+    })
+    this.visibilityMotion = motion
+    const doc = this.panel.ownerDocument
+    const stopOnHide = () => {
+      if (doc.hidden) motion.finish()
+    }
+    doc.addEventListener('visibilitychange', stopOnHide)
+    try {
+      await motion.finished
+    } catch {
+      // The next open or close request can interrupt this motion.
+    } finally {
+      doc.removeEventListener('visibilitychange', stopOnHide)
+    }
+    if (opening && this.visibilityMotion === motion) this.visibilityMotion = null
   }
 
   private setVisible(visible: boolean): void {
+    if (this.panel.hidden === !visible && this.separator.hidden === !visible && this.panel.inert === !visible) return
+    this.layout.addClass('pm-task-detail-layout-change')
     if (!visible) this.expanded = false
     this.panel.hidden = !visible
     this.separator.hidden = !visible
@@ -179,10 +208,14 @@ export class TaskDetailPanel {
     this.separator.inert = !visible
     this.layout.toggleClass('pm-task-detail-open', visible)
     this.applyWidth()
+    // Commit the layout once at its destination before starting the compositor animation.
+    this.panel.getBoundingClientRect()
+    this.layout.removeClass('pm-task-detail-layout-change')
   }
 
   async open(project: Project, task: Task, onSave: (task: Task) => void | Promise<void>): Promise<void> {
     const request = ++this.request
+    this.cancelVisibilityMotion()
     const key = JSON.stringify([project.filePath, task.id])
     if (this.taskKey === key) return
     if (this.editor && !(await this.editor.flush())) return
@@ -199,7 +232,7 @@ export class TaskDetailPanel {
     if (this.editor && !(await this.editor.flush())) return
     if (request !== this.request) return
     this.editor?.handleClose()
-    this.disposeClosingEditor()
+    const opening = this.panel.hidden
     this.taskKey = key
     this.rowId = task.id
     this.setVisible(true)
@@ -211,11 +244,13 @@ export class TaskDetailPanel {
     })
     this.editor = editor
     editor.mount(this.mount)
+    if (opening) void this.animateVisibility(true)
     void this.settleWidth()
   }
 
   async openLinked(project: Project, id: string, path: string, onSave: () => Promise<void>): Promise<void> {
     const request = ++this.request
+    this.cancelVisibilityMotion()
     const key = JSON.stringify([project.filePath, 'linked', id])
     if (this.taskKey === key) return
     if (this.editor && !(await this.editor.flush())) return
@@ -226,7 +261,7 @@ export class TaskDetailPanel {
       return
     }
     this.editor?.handleClose()
-    this.disposeClosingEditor()
+    const opening = this.panel.hidden
     this.taskKey = key
     this.rowId = LINKED_ROW_PREFIX + id
     this.setVisible(true)
@@ -235,30 +270,29 @@ export class TaskDetailPanel {
     }, this.renderPanelActions)
     this.editor = editor
     editor.mount()
+    if (opening) void this.animateVisibility(true)
     void this.settleWidth()
   }
 
   async close(animate = true): Promise<void> {
     const request = ++this.request
-    if (this.editor && !(await this.editor.flush())) return
-    if (request !== this.request) return
     const editor = this.editor
-    const slide = animate && this.sideRowId !== null
+    if (!editor) return
+    if (animate && !this.panel.hidden) {
+      const [saved] = await Promise.all([editor.flush(), this.animateVisibility(false)])
+      if (request !== this.request) return
+      // A final input may land while the panel is moving.
+      if (!saved || !(await editor.flush())) {
+        if (request === this.request) this.cancelVisibilityMotion()
+        return
+      }
+    } else if (!(await editor.flush())) return
+    if (request !== this.request) return
     this.editor = null
     this.taskKey = null
     this.rowId = null
     this.setVisible(false)
-    if (!slide) {
-      editor?.handleClose()
-      if (!animate) {
-        void this.settleWidth()
-        this.disposeClosingEditor()
-      }
-      return
-    }
-    this.closingEditor = editor
-    void this.settleWidth(() => {
-      if (this.closingEditor === editor) this.disposeClosingEditor()
-    })
+    this.cancelVisibilityMotion()
+    editor.handleClose()
   }
 }

@@ -620,6 +620,24 @@ describe('ProjectStore task attachments', () => {
     expect(vault.getAbstractFileByPath('Projects/Imgs/_tasks/photo/attachments/pic.png')).not.toBeNull()
   })
 
+  it('retitles an open Markdown task in place without rewriting its newer body', async () => {
+    const { store, app } = newStore()
+    const project = await store.createProject('Native', 'Projects')
+    const task = await addNamed(store, project, 'Before')
+    const original = expectDefined(task.filePath)
+    const file = fileAt(app, original)
+    await app.vault.modify(file, (await app.vault.read(file)) + '\n\nNewer Markdown edit\n')
+
+    await store.updateTask(project, task.id, { title: 'After' }, true)
+
+    expect(task.filePath).toBe('Projects/Native/_tasks/after.md')
+    expect(fileAt(app, expectDefined(task.filePath))).toBe(file)
+    const saved = parseFrontmatter(await app.vault.read(file))
+    expect(saved).toMatchObject({ kind: 'frontmatter', frontmatter: { title: 'After' } })
+    expect(saved).toHaveProperty('body', expect.stringContaining('Newer Markdown edit'))
+    expect(app.vault.getAbstractFileByPath(original)).toBeNull()
+  })
+
   it('moves the attachments folder when the task is archived and back when unarchived', async () => {
     const { store, vault } = newStore()
     const project = await store.createProject('Imgs', 'Projects')

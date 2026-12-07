@@ -812,6 +812,7 @@
   "settings.table.heading": "Table",
   "settings.taskEditorSurface.desc": "Choose where tasks open. Select \"Tab\" to also open task notes in the task editor instead of Obsidian's editor.",
   "settings.taskEditorSurface.modal": "Modal",
+  "settings.taskEditorSurface.nativeSplit": "Native right split",
   "settings.taskEditorSurface.panel": "Right details panel",
   "taskEditor.autoSave.saving": "Saving…",
   "taskEditor.autoSave.saved": "Saved automatically",

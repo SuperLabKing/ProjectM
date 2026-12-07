@@ -217,15 +217,19 @@ export interface OpenTaskModalOpts {
 }
 
 export function openTaskModal(plugin: PMPlugin, project: Project, opts: OpenTaskModalOpts): void {
-  if (opts.task && plugin.settings.taskEditorSurface === 'panel' && !Platform.isPhone) {
+  const surface = plugin.settings.taskEditorSurface
+  if (opts.task && (surface === 'panel' || surface === 'native-split') && !Platform.isPhone) {
     const views = plugin.app.workspace.getLeavesOfType('pm-project').map((leaf) => leaf.view as ProjectView)
     const anchor = opts.anchor
     const view = anchor
       ? views.find((candidate) => candidate.containerEl.contains(anchor))
       : views.find((candidate) => candidate === plugin.app.workspace.getMostRecentLeaf()?.view)
     if (view) {
-      view.openTaskDetails(project, opts)
-      return
+      if (surface === 'panel') {
+        view.openTaskDetails(project, opts)
+        return
+      }
+      if (view.openNativeTaskDetails(project, opts.task, opts.onSave)) return
     }
   }
   // A tab is addressed by path, so a task with no note of its own still needs the modal.

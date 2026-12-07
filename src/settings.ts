@@ -154,6 +154,7 @@ export class PMSettingTab extends PluginSettingTab {
                 options: {
                   modal: t('settings.taskEditorSurface.modal'),
                   panel: t('settings.taskEditorSurface.panel'),
+                  'native-split': t('settings.taskEditorSurface.nativeSplit'),
                   tab: t('settings.taskEditorSurface.tab')
                 }
               }

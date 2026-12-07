@@ -65,6 +65,7 @@ import {
   moveTaskAttachmentFolder,
   projectFolderOf,
   projectTaskFolder,
+  renameTaskNoteWithLinks,
   resolveVaultLink,
   TASK_FOLDER_NAME,
   projectFilePath
@@ -72,7 +73,7 @@ import {
 import type { ImportNoteOptions, TaskSource } from './TaskSource'
 
 /** 'fm' writes via processFrontMatter; 'full' rewrites the body too, via vault.process. */
-type DirtyKind = 'fm' | 'full'
+type DirtyKind = 'fm' | 'full' | 'rename'
 
 function patchNeedsBodyRewrite(patch: Partial<Task>): boolean {
   // `subtasks` changes the parent's `## Subtasks` list, which lives in the body.
@@ -215,8 +216,9 @@ export class ProjectStore implements TaskSource {
       this.dirtyTasks.set(project.filePath, map)
     }
     for (const id of taskIds) {
-      // Upgrade-only: 'full' wins over 'fm', never the reverse.
-      if (map.get(id) === 'full') continue
+      // A later property-only edit must not cancel a pending retitle or rewrite.
+      const previous = map.get(id)
+      if (previous === 'full' || (previous === 'rename' && kind === 'fm')) continue
       map.set(id, kind)
     }
   }
@@ -892,9 +894,21 @@ export class ProjectStore implements TaskSource {
     const renamed = previousPath !== undefined && previousPath !== filePath
 
     try {
-      if (kind === 'fm' && previousPath && !renamed) {
-        const existing = this.app.vault.getAbstractFileByPath(filePath)
+      if (kind !== 'full' && previousPath && (!renamed || kind === 'rename')) {
+        const existing = this.app.vault.getAbstractFileByPath(previousPath)
         if (existing instanceof TFile) {
+          if (renamed) {
+            // Keep the TFile backing the open MarkdownView and preserve its body.
+            const occupied = findIgnoringCase(this.app, filePath)
+            if (occupied instanceof TFile && occupied !== existing) throw new TaskFileNameConflictError(occupied.path)
+            this.markSelfWrite(previousPath)
+            this.markSelfWrite(filePath)
+            await renameTaskNoteWithLinks(this.app, existing, filePath)
+            task.filePath = filePath
+            this.markSelfWrite(this.taskFolder(previousPath))
+            this.markSelfWrite(this.taskFolder(filePath))
+            await moveTaskAttachmentFolder(this.app, previousPath, filePath)
+          }
           this.markSelfWrite(filePath)
           const next = buildTaskFrontmatter(task, project, parentTask, this.refsFor(project, filePath, planned))
           await this.app.fileManager.processFrontMatter(existing, (fm: Record<string, unknown>) => {
@@ -1478,7 +1492,7 @@ export class ProjectStore implements TaskSource {
     for (const id of taskIds) await this.scheduleAfterChange(project, id)
   }
 
-  async updateTask(project: Project, taskId: string, patch: Partial<Task>): Promise<void> {
+  async updateTask(project: Project, taskId: string, patch: Partial<Task>, renameInPlace = false): Promise<void> {
     const task = findTaskById(project, taskId)
     const oldTitle = task?.title
     if (task && patch.title !== undefined && patch.title !== oldTitle) {
@@ -1493,8 +1507,9 @@ export class ProjectStore implements TaskSource {
     const oldSubtree = task && patch.subtasks !== undefined ? flattenTasks(task.subtasks).map((f) => f.task) : []
     updateTaskInTree(project.tasks, taskId, patch)
     const titleChanged = task && patch.title !== undefined && patch.title !== oldTitle
-    // A title change renames the file, forcing saveTaskFile's rename branch.
-    const kind: DirtyKind = patchNeedsBodyRewrite(patch) || titleChanged ? 'full' : 'fm'
+    const kind: DirtyKind = patchNeedsBodyRewrite(patch) || (titleChanged && !renameInPlace)
+      ? 'full'
+      : titleChanged ? 'rename' : 'fm'
     this.markDirty(project, [taskId], kind)
     if (task && patch.description !== undefined) this.hydratedBodies.add(task)
     if (task && patch.subtasks !== undefined) {

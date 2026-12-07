@@ -483,6 +483,10 @@ button.dotpm-parent-task-menu:is(:hover,:focus-visible){
 
 /* Display the same labels for older saved markers without editing their Markdown. */
 .pm-time--plan > .pm-time__label:not(.pm-time__label--plan) { display: none; }
+:is(.pm-native-task-editor, .pm-modal--task, .pm-task-detail, .pm-te-view) .pm-task-time-secondary,
+:is(.pm-native-task-editor, .pm-modal--task, .pm-task-detail, .pm-te-view) .dotpm-time-row .cm-html-embed:has(> .pm-time--plan) {
+  display: none !important;
+}
 span.pm-time--plan:not(.pm-time--markdown):not(:has(> .pm-time__label--plan))::before { content: "计划 "; font-style: italic; }
 span.pm-time--plan:not(.pm-time--markdown):not(:has(> .pm-time__label))::before { content: "计划 @"; }
 span.pm-time--start:not(.pm-time--markdown):not(:has(> .pm-time__label))::before { content: "开始 @"; font-style: italic; }
@@ -706,6 +710,7 @@ button.dotpm-dm-clear[hidden] { display:none; }
 
 /* Let CodeMirror track the sidebar viewport through its scrolling ancestor. */
 .pm-task-detail .dotpm-live-editor-host {
+  contain: layout;
   height: auto !important;
   max-height: none !important;
   overflow: clip;

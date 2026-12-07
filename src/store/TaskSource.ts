@@ -81,7 +81,7 @@ export interface TaskSource {
     sources: Map<string, TFile>,
     handling: 'move' | 'copy'
   ): Promise<number>
-  updateTask(project: Project, taskId: string, patch: Partial<Task>): Promise<void>
+  updateTask(project: Project, taskId: string, patch: Partial<Task>, renameInPlace?: boolean): Promise<void>
   updateTasks(
     project: Project,
     taskIds: string[],

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.26] - 2026-12-07
+
+- Open task notes in a reusable native Obsidian split beside the project table. Open another task from the table or click its blank area to close the split after saving.
+- Show compact ProjectMaster properties above the native editor. Editing the title updates both the task row and the original note filename, and Obsidian updates references to the renamed note.
+- Show one date badge per checklist item in task details, favoring the current actual status over its plan. Planned dates remain available in the date picker.
+- Reduce redundant layout, progress, and date badge updates in the embedded task editor, including during repeated Backspace input.
+
 ## [0.0.25] - 2026-12-05
 
 - Use a compact two-row date picker with natural input, a live interpretation, and a calendar and clock that open on demand.

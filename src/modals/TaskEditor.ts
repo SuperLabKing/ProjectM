@@ -40,6 +40,8 @@ export interface TaskEditorHost {
   surface: 'modal' | 'tab' | 'panel'
   close: () => void
   renderHeaderActions?: (header: HTMLElement) => void
+  /** Native MarkdownView owns the body when this host is present. */
+  nativeBody?: { save: () => Promise<void>; read: () => string }
   /** Keymap scope the save shortcut is registered on. */
   scope: Scope
 }
@@ -55,6 +57,7 @@ export class TaskEditor {
   private cancelled = false
   private autoSaveTimer: number | undefined
   private workTimeTimer: number | undefined
+  private descriptionDirty = false
   private saveStateEl: HTMLElement | null = null
   private saveState: 'saved' | 'saving' | 'failed' = 'saved'
   private descriptionPreview: Component | null = null
@@ -124,6 +127,8 @@ export class TaskEditor {
 
   private onEditorChange = (event: Event): void => {
     if ((event as InputEvent).isComposing) return
+    if (this.host.surface === 'panel' && event.target instanceof Element &&
+      event.target.closest('.dotpm-live-native')) return
     this.queueSave(event.type === 'input' || event.type === 'compositionend' ? 400 : 0)
   }
 
@@ -136,23 +141,28 @@ export class TaskEditor {
   }
 
   private updateSaveState(state: typeof this.saveState): void {
+    if (this.saveState === state && this.saveStateEl?.dataset.state === state) return
     this.saveState = state
     this.saveStateEl?.setText(t(`taskEditor.autoSave.${state}` as const))
     if (this.saveStateEl) this.saveStateEl.dataset.state = state
   }
 
   private hasPendingEdits(): boolean {
-    return this.parentId !== this.originalParentId || this.groupId !== undefined ||
+    return this.descriptionDirty || this.parentId !== this.originalParentId || this.groupId !== undefined ||
       Object.keys(this.changedFields()).length > 0
   }
 
   async flush(): Promise<boolean> {
     window.clearTimeout(this.autoSaveTimer)
     if (this.isNew || this.cancelled) return true
-    const description = this.containerEl?.querySelector('textarea.pm-modal-description')
-    description?.dispatchEvent(new Event('pm-flush-description'))
-    window.clearTimeout(this.autoSaveTimer)
+    const syncDescription = () => {
+      this.descriptionDirty = false
+      this.containerEl?.querySelector('textarea.pm-modal-description')
+        ?.dispatchEvent(new Event('pm-flush-description'))
+      window.clearTimeout(this.autoSaveTimer)
+    }
     try {
+      syncDescription()
       // Edits may arrive while an earlier snapshot is writing.
       while (this.persistPromise || this.hasPendingEdits()) {
         if (!this.task.title.trim()) {
@@ -161,6 +171,7 @@ export class TaskEditor {
         }
         this.updateSaveState('saving')
         await this.persistTask()
+        if (this.descriptionDirty) syncDescription()
       }
       this.updateSaveState('saved')
       return true
@@ -246,6 +257,7 @@ export class TaskEditor {
   }
 
   private async runPersist(): Promise<void> {
+    if (this.host.nativeBody) await this.host.nativeBody.save()
     const parentId = this.parentId
     const requestedGroupId = this.groupId
     const groupId = parentId ? undefined : requestedGroupId
@@ -266,7 +278,7 @@ export class TaskEditor {
       const moved = parentId !== this.originalParentId
       const patched = Object.keys(patch).length > 0
       if (patched) {
-        await this.plugin.store.updateTask(this.project, this.task.id, patch)
+        await this.plugin.store.updateTask(this.project, this.task.id, patch, Boolean(this.host.nativeBody))
         Object.assign(this.original, savedPatch)
         const path = findTaskById(this.project, this.task.id)?.filePath
         if (path) {
@@ -406,6 +418,10 @@ export class TaskEditor {
   private render(): void {
     const contentEl = this.containerEl
     if (!contentEl) return
+    if (this.descriptionDirty) {
+      this.descriptionDirty = false
+      contentEl.querySelector('textarea.pm-modal-description')?.dispatchEvent(new Event('pm-flush-description'))
+    }
     window.clearTimeout(this.workTimeTimer)
     this.descriptionPreview?.unload()
     this.descriptionPreview = null
@@ -437,7 +453,7 @@ export class TaskEditor {
       this.updateSaveState(this.saveState)
     }
 
-    if (!this.isNew) {
+    if (!this.isNew && !this.host.nativeBody) {
       const moreBtn = new ExtraButtonComponent(header)
         .setIcon('more-horizontal')
         .setTooltip(t('taskEditor.moreActions'))
@@ -495,8 +511,9 @@ export class TaskEditor {
     const refreshWorkTime = () => {
       window.clearTimeout(this.workTimeTimer)
       if (this.task.type === 'milestone') return
-      const { minutes, running } = checklistWorkTime(this.task.description, this.app.vault)
-      workTime.setText(formatChecklistWorkTime(minutes))
+      const { minutes, running } = checklistWorkTime(this.host.nativeBody?.read() ?? this.task.description, this.app.vault)
+      const formatted = formatChecklistWorkTime(minutes)
+      if (workTime.textContent !== formatted) workTime.setText(formatted)
       if (running) this.workTimeTimer = window.setTimeout(refreshWorkTime, WORK_TIME_REFRESH_MS)
     }
     const inherited =
@@ -519,7 +536,7 @@ export class TaskEditor {
       groupInherited: inherited,
       compact,
       progress: compact
-        ? this.plugin.editingEnhancements?.readTaskProgress(this.task.description, this.task.filePath) ?? this.task.progress
+        ? this.plugin.editingEnhancements?.readTaskProgress(this.host.nativeBody?.read() ?? this.task.description, this.task.filePath) ?? this.task.progress
         : this.task.progress,
       workTime,
       setGroupId: (id) => {
@@ -571,6 +588,8 @@ export class TaskEditor {
       })
     }
 
+    if (this.host.nativeBody) return
+
     const descSection = body.createDiv('pm-modal-section pm-modal-desc-section')
     descSection.createEl('h4', { text: t('taskEditor.details'), cls: 'pm-modal-section-title' })
 
@@ -578,6 +597,16 @@ export class TaskEditor {
     const descArea = descSection.createEl('textarea', { cls: 'pm-modal-description' })
     descArea.placeholder = t('taskEditor.detailsPlaceholder')
     descArea.value = this.task.description
+    if (compact) {
+      descArea.addEventListener('pm-description-edited', () => {
+        this.descriptionDirty = true
+        this.queueSave(400)
+      })
+      descArea.addEventListener('pm-description-synced', () => {
+        this.task.description = descArea.value
+        refreshWorkTime()
+      })
+    }
 
     const autoResize = () => {
       const saved: [HTMLElement, number][] = []

@@ -49,6 +49,34 @@ export function projectTaskFolder(app: App, projectPath: string): string {
   return normalizePath(projectPath.replace(/\.md$/, '_tasks'))
 }
 
+/** Use Obsidian's link resolution and rewrite pass for a task title auto-save. */
+export async function renameTaskNoteWithLinks(app: App, file: TFile, path: string): Promise<void> {
+  const manager = app.fileManager
+  if ('runAsyncLinkUpdate' in manager && 'updateAllLinks' in manager && 'updateQueue' in manager) {
+    // The rename pipeline reads this preference when applying its link changes.
+    // Give only this operation an automatic preference, leaving the vault setting
+    // and Obsidian's other rename operations alone.
+    const vault = new Proxy(app.vault, {
+      get(target, key) {
+        if (key === 'getConfig') {
+          const getConfig = (target as typeof target & { getConfig: (name: string) => unknown }).getConfig
+          return (name: string) => name === 'alwaysUpdateLinks' ? true : getConfig.call(target, name)
+        }
+        const value: unknown = Reflect.get(target, key, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      }
+    })
+    const scoped = Object.create(manager, {
+      vault: { value: vault },
+      inProgressUpdates: { value: null, writable: true }
+    }) as typeof manager
+    await scoped.renameFile(file, path)
+    return
+  }
+  // Older builds can still run the public rename flow with their normal preference.
+  await manager.renameFile(file, path)
+}
+
 /**
  * Keeps a task's attachment folder with its note across renames and archiving. A no-op
  * when there is no such folder or the destination is taken; returns null when nothing moved.
