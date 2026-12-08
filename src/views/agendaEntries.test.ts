@@ -56,6 +56,14 @@ describe('schedule reminders', () => {
     expect(sections.upcoming.map(({ item }) => item.title)).toEqual(['upcoming'])
   })
 
+  it('uses the actual status for ProjectMaster checkboxes that share the checked mark', () => {
+    const task = '- [x] 核对记录 计划 @ 2026-12-08 09:00~12:30'
+    expect(readChecklistSchedule(task + ' 开始 @ 2026-12-08 09:00')?.mark).toBe('active')
+    expect(readChecklistSchedule(task + ' 搁置 @ 2026-12-08 09:30')?.mark).toBe('held')
+    expect(readChecklistSchedule(task + ' 取消 @ 2026-12-08 09:45')).toBeUndefined()
+    expect(readChecklistSchedule(task + ' 完成 @ 2026-12-08 11:45')).toBeUndefined()
+  })
+
   it('puts starts and deadlines in the Monday-to-Sunday week, including recent overdue deadlines', () => {
     const item = { title: 'weekly', path: 'week.md', source: 'test', status: 'todo' }
     const week = agendaWeekEntries(

@@ -28,7 +28,7 @@ export class AgendaSource {
           continue
         }
         taskTitles.set(task.path, task.title)
-        if (complete.has(task.status)) {
+        if (task.status === 'cancelled' || complete.has(task.status)) {
           onTerminal?.(reminderId)
           continue
         }
@@ -66,6 +66,10 @@ export class AgendaSource {
 
   async findChecklistLine(file: TFile, reminderId: string): Promise<number | undefined> {
     return (await this.noteSchedules(file)).find((item) => item.reminderId === reminderId)?.line
+  }
+
+  async checklistTarget(file: TFile, reminderId: string) {
+    return (await this.noteSchedules(file)).find((item) => item.reminderId === reminderId)
   }
 
   private async noteSchedules(file: TFile): Promise<ChecklistItem[]> {
@@ -112,7 +116,8 @@ export class AgendaSource {
         source: file.basename,
         status,
         statusTone: terminal ? undefined : mark,
-        terminal
+        terminal,
+        text: lines[line]
       })
     }
     if (file.path === path && file.stat.mtime === mtime) this.notes.set(file, { path, mtime, items })
@@ -120,4 +125,4 @@ export class AgendaSource {
   }
 }
 
-type ChecklistItem = AgendaItem & { terminal: boolean; line: number; reminderId: string }
+type ChecklistItem = AgendaItem & { terminal: boolean; line: number; reminderId: string; text: string }

@@ -3321,7 +3321,37 @@ function editingDefinitions(plugin) {
   ];
 }
 
-module.exports = { EditingEnhancements, editingDefinitions, checklistWorkTime };
+function changeReminderChecklistState(source, lineNumber, next, now, vault) {
+  const tabSize = Number(vault.getConfig("tabSize")) || 4;
+  const newline = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = source.split(/\r?\n/);
+  const doc = Text.of(lines);
+  const line = doc.line(lineNumber + 1);
+  const block = /[ \t]+\^[\w-]+[ \t]*$/.exec(line.text);
+  const raw = line.text.slice(0, block?.index ?? line.text.length);
+  const marker = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+)\[([ /xXcC~-])\]/.exec(raw);
+  if (!marker) return source;
+  const normalized = raw.replace(marker[0], marker[1] + "[" + (marker[2] === " " ? " " : "x") + "]");
+  const { current, previousStart } = InlineTaskState.readState(raw);
+  const fallback = { "/": "start", "-": "hold" };
+  const state = fallback[marker[2]] && !previousStart && ![...raw.matchAll(TIME_MARKER)].some(m => m[1] !== "计划")
+    ? fallback[marker[2]] : current;
+  const text = InlineTaskState.lineWithState({ text: normalized }, state, next, previousStart, now)
+    .replace(/^([^\[]+)\[(?: |x|X)\]/, "$1[x]").trimEnd() + (block?.[0] ?? "");
+  const parent = InlineTaskState.taskTree(doc, tabSize, { readTask: readProgressTask }).get(line.number);
+  const affected = new Set();
+  if (parent) {
+    parent.task = InlineTaskState.readState(text);
+    InlineTaskState.collectParents(parent.parent, affected);
+  }
+  for (const change of InlineTaskState.reconcileParents(affected, now)) {
+    lines[doc.lineAt(change.from).number - 1] = change.insert;
+  }
+  lines[lineNumber] = text;
+  return lines.join(newline);
+}
+
+module.exports = { EditingEnhancements, editingDefinitions, checklistWorkTime, changeReminderChecklistState };
 
 // Existing date picker, bundled with plugin-owned startup and cleanup.
 // QuickAdd User Script（Run on startup）

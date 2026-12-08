@@ -4,7 +4,7 @@ import type PMPlugin from '#main'
 import { glassProperties, glassValue } from './agendaGlass'
 import { AgendaWindowCapture, type WindowSource, type WindowFrame } from './agendaWindowCapture'
 import { paintWindowFrameScript, WINDOW_REFRACTION_CSS } from './agendaWindowRefraction'
-import { createAgendaNoticeCard } from './agendaNoticeCard'
+import { createAgendaNoticeCard, createAgendaStackControls, type AgendaCardDetails } from './agendaNoticeCard'
 
 type Bounds = { x: number; y: number; width: number; height: number }
 type AcrylicWindow = {
@@ -70,6 +70,9 @@ type Reminder = {
   open?: () => void
   snooze?: () => void
   confirm?: () => void
+  postpone?: () => void
+  cancel?: () => void
+  details?: AgendaCardDetails
   fallback?: () => void
 }
 
@@ -193,6 +196,8 @@ export class AgendaFloatWindow {
   private surface?: RemoteWindow
   private ready?: Promise<void>
   private reminders = new Map<number, Reminder>()
+  private expanded = false
+  private anchor?: { x: number; y: number }
   private enabled = true
   private nextId = 0
   private revision = 0
@@ -215,7 +220,8 @@ export class AgendaFloatWindow {
 
   constructor(
     private plugin: PMPlugin,
-    private previewEdge?: AgendaNoticeEdge
+    private previewEdge?: AgendaNoticeEdge,
+    private stackActions?: { toggle: () => void; confirmAll: () => void }
   ) {}
 
   show(reminder: Reminder): number {
@@ -237,9 +243,24 @@ export class AgendaFloatWindow {
   }
 
   remove(id: number): void {
-    if (!this.reminders.delete(id) || !this.enabled) return
+    this.removeMany([id])
+  }
+
+  removeMany(ids: number[]): void {
+    let changed = false
+    for (const id of ids) {
+      if (this.reminders.delete(id)) changed = true
+    }
+    if (this.reminders.size <= 1) this.expanded = false
+    if (!changed || !this.enabled) return
     if (this.reminders.size) this.update()
     else this.exit()
+  }
+
+  setExpanded(expanded: boolean): void {
+    if (this.expanded === expanded) return
+    this.expanded = expanded
+    this.refresh()
   }
 
   refresh(): void {
@@ -430,6 +451,7 @@ export class AgendaFloatWindow {
         ? saved.x
         : display.x + display.width - this.width - MARGIN
     const y = typeof saved?.y === 'number' && Number.isFinite(saved.y) ? saved.y : display.y + MARGIN
+    this.anchor = { x, y }
     const surface = new desktop.BrowserWindow({
       x,
       y,
@@ -455,11 +477,19 @@ export class AgendaFloatWindow {
         surface.setAlwaysOnTop(true, 'pop-up-menu')
       }
     }
-    surface.on('will-move', () => this.hideAcrylic())
+    let dragged = false
+    surface.on('will-move', () => {
+      dragged = true
+      this.hideAcrylic()
+    })
     surface.on('moved', () => {
       if (this.surface !== surface || surface.isDestroyed() || this.motion) return
       const { x, y } = surface.getBounds()
-      this.plugin.app.saveLocalStorage(POSITION_KEY, { x, y })
+      if (dragged) {
+        dragged = false
+        this.anchor = { x, y }
+        this.plugin.app.saveLocalStorage(POSITION_KEY, this.anchor)
+      }
       pin()
       this.syncAcrylic(surface)
     })
@@ -477,9 +507,14 @@ export class AgendaFloatWindow {
   }
 
   private handleAction(title: string): void {
-    const match = /^pm:(open|snooze|confirm):(\d+):\d+$/.exec(title)
+    const match = /^pm:(open|snooze|confirm|postpone|cancel|toggle-stack|confirm-all):(\d+):\d+$/.exec(title)
     if (!match) return
     const id = Number(match[2])
+    if (id === 0) {
+      if (match[1] === 'toggle-stack') this.stackActions?.toggle()
+      else if (match[1] === 'confirm-all') this.stackActions?.confirmAll()
+      return
+    }
     const reminder = this.reminders.get(id)
     if (!reminder) return
     if (match[1] === 'open') {
@@ -491,6 +526,10 @@ export class AgendaFloatWindow {
     }
     if (match[1] === 'snooze') {
       reminder.snooze?.()
+      return
+    }
+    if (match[1] === 'postpone' || match[1] === 'cancel') {
+      reminder[match[1]]?.()
       return
     }
     if (reminder.confirm) reminder.confirm()
@@ -531,6 +570,7 @@ export class AgendaFloatWindow {
     surface.setBounds(viewport)
     const animated = surface.webContents.executeJavaScript(`(async () => {
       const main = document.querySelector('main');
+      main.getAnimations().find(animation => animation.id === 'stack-slide')?.cancel();
       const previous = main.getAnimations().find(animation => animation.id === 'edge-slide');
       const current = ${JSON.stringify(currentTransform ?? null)} ??
         (previous ? getComputedStyle(main).transform : null);
@@ -614,6 +654,9 @@ export class AgendaFloatWindow {
     this.stopCapture()
     const theme = getComputedStyle(document.body)
     const style = this.plugin.settings.agendaNoticeStyle ?? 'plain'
+    const stacked = Boolean(this.stackActions && this.reminders.size > 1)
+    const collapsed = stacked && !this.expanded
+    const reminders = [...this.reminders].reverse()
     const themeProperties = [
       '--interactive-accent',
       '--interactive-accent-hover',
@@ -637,17 +680,38 @@ export class AgendaFloatWindow {
         '--pm-notice-leading': String(parseFloat(theme.lineHeight) / parseFloat(theme.fontSize) || 1.3)
       },
       dark: document.body.classList.contains('theme-dark'),
-      limit: Math.min(490, (area.height - 2 * MARGIN - 44) / this.zoom),
-      cards: [...this.reminders].map(([id, reminder]) => ({
+      limit: Math.max(0, (area.height - 2 * MARGIN) / this.zoom),
+      animateStack: !motion && surface.isVisible() && style === 'plain',
+      stack: stacked ? createAgendaStackControls(document, this.reminders.size, this.expanded).bar.outerHTML : '',
+      collapsed,
+      cards: (collapsed ? reminders.slice(0, 1) : reminders).map(([id, reminder]) => ({
         id,
         html: createAgendaNoticeCard(document, { ...reminder, preview: !!this.previewEdge }).card.outerHTML
       }))
     }
     // Text stays in the isolated page. Its title only reports a known action and a numeric ID.
-    const layout = (await surface.webContents.executeJavaScript(`(() => {
+    const layout = (await surface.webContents.executeJavaScript(`(async () => {
       const data = ${JSON.stringify(data)};
       const main = document.querySelector('main');
       const cards = document.querySelector('#cards');
+      const renderKey = '${revision}';
+      cards.dataset.renderKey = renderKey;
+      const animate = data.animateStack && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const oldCards = Array.from(cards.querySelectorAll('.pm-agenda-notice[data-notice-id]'));
+      const nextIds = new Set(data.cards.map(item => String(item.id)));
+      const leaving = oldCards.filter(card => !nextIds.has(card.dataset.noticeId));
+      if (animate && leaving.length) {
+        const exits = leaving.map(card => {
+          const { opacity, translate } = getComputedStyle(card);
+          card.getAnimations().forEach(animation => animation.cancel());
+          return card.animate([{ opacity, translate }, { opacity: 0, translate: '0 -20px' }], {
+            duration: 160, easing: 'cubic-bezier(.4, 0, .55, 1)', fill: 'forwards'
+          });
+        });
+        await Promise.race([Promise.allSettled(exits.map(animation => animation.finished)),
+          new Promise(resolve => setTimeout(resolve, 200))]);
+        if (cards.dataset.renderKey !== renderKey) return null;
+      }
       const returning = ${!!interrupted};
       const animation = main.getAnimations().find(animation => animation.id === 'edge-slide');
       const transform = returning && animation ? getComputedStyle(main).transform : null;
@@ -658,28 +722,48 @@ export class AgendaFloatWindow {
       main.style.colorScheme = data.dark ? 'dark' : 'light';
       for (const [key, value] of Object.entries(data.properties)) main.style.setProperty(key, value);
       main.style.setProperty('--card-limit', data.limit + 'px');
-      const scroll = cards.scrollTop;
+      const origin = main.getBoundingClientRect().top;
+      const previous = new Map(oldCards.map(card => {
+        const { opacity } = getComputedStyle(card);
+        return [card.dataset.noticeId, { top: card.getBoundingClientRect().top - origin, opacity }];
+      }));
+      const scroll = data.collapsed ? 0 : cards.scrollTop;
       const focused = document.activeElement?.dataset.action;
       cards.replaceChildren();
+      const bind = (el, action, id, keepEnabled = false) => {
+        if (!el) return;
+        el.dataset.action = action + ':' + id;
+        el.onclick = () => {
+          if (!keepEnabled && action !== 'open' && action !== 'toggle-stack') el.disabled = true;
+          window.pmActionSequence = (window.pmActionSequence || 0) + 1;
+          document.title = 'pm:' + el.dataset.action + ':' + window.pmActionSequence;
+        };
+      };
+      if (data.stack) {
+        const bar = new DOMParser().parseFromString(data.stack, 'text/html').body.firstElementChild;
+        bind(bar.querySelector('.pm-agenda-stack-toggle'), 'toggle-stack', 0);
+        bind(bar.querySelector('.pm-agenda-stack-confirm-all'), 'confirm-all', 0);
+        cards.append(bar);
+      }
       for (const item of data.cards) {
         const card = new DOMParser().parseFromString(item.html, 'text/html').body.firstElementChild;
+        card.dataset.noticeId = String(item.id);
         card.toggleAttribute('data-pm-liquid-glass', data.style === 'liquid');
-        const bind = (action, selector) => {
-          const el = card.querySelector(selector);
-          if (!el) return;
-          el.dataset.action = action + ':' + item.id;
-          const report = () => {
-            window.pmActionSequence = (window.pmActionSequence || 0) + 1;
-            document.title = 'pm:' + el.dataset.action + ':' + window.pmActionSequence;
-          };
-          el.onclick = () => {
-            if (action !== 'open') el.disabled = true;
-            report();
-          };
-        };
-        bind('open', 'button.pm-agenda-notice-action');
-        bind('snooze', 'button.pm-agenda-notice-snooze');
-        bind('confirm', 'button.pm-agenda-notice-confirm');
+        card.toggleAttribute('data-stack-front', data.collapsed);
+        bind(card.querySelector('button.pm-agenda-notice-action'), 'open', item.id);
+        const schedule = card.hasAttribute('data-schedule-actions');
+        bind(card.querySelector('button.pm-agenda-notice-snooze'), 'snooze', item.id, schedule);
+        bind(card.querySelector('button.pm-agenda-notice-confirm'), 'confirm', item.id, schedule);
+        bind(card.querySelector('button.pm-agenda-notice-postpone'), 'postpone', item.id, true);
+        bind(card.querySelector('button.pm-agenda-notice-cancel'), 'cancel', item.id, true);
+        const prompt = card.querySelector('.pm-agenda-notice-cancel-prompt');
+        if (prompt) {
+          const footer = prompt.parentElement;
+          const back = card.querySelector('.pm-agenda-notice-back');
+          const confirmation = back.parentElement;
+          prompt.onclick = () => { footer.hidden = true; confirmation.hidden = false; back.focus(); };
+          back.onclick = () => { confirmation.hidden = true; footer.hidden = false; prompt.focus(); };
+        }
         cards.append(card);
       }
       const restore = Array.from(cards.querySelectorAll('button')).find(el => el.dataset.action === focused);
@@ -689,7 +773,7 @@ export class AgendaFloatWindow {
       const acrylic = data.nativeAcrylic && data.style !== 'plain' &&
         !matchMedia('(prefers-reduced-transparency: reduce)').matches &&
         cards.scrollHeight <= cards.clientHeight;
-      const areas = acrylic ? Array.from(cards.children, (card) => {
+      const areas = acrylic ? Array.from(cards.querySelectorAll('.pm-agenda-notice'), (card) => {
         const rect = card.getBoundingClientRect();
         const radius = parseFloat(getComputedStyle(card).borderTopLeftRadius);
         const inset = Math.ceil(radius * data.zoom * (1 - Math.SQRT1_2)) + 1;
@@ -699,8 +783,27 @@ export class AgendaFloatWindow {
         return { x: rect.left - root.left, y: rect.top - root.top, width: rect.width, height: rect.height,
           radius, inset };
       }) : [];
-      return { height: root.height, areas, transform };
-    })()`)) as { height: number; areas: (Bounds & { radius: number; inset: number })[]; transform?: string }
+      if (animate) {
+        Array.from(cards.querySelectorAll('.pm-agenda-notice')).forEach((card, index) => {
+          const old = previous.get(card.dataset.noticeId);
+          const shift = old ? old.top - (card.getBoundingClientRect().top - origin) : -22;
+          if (shift || old?.opacity !== '1') {
+            card.animate([{ opacity: old?.opacity ?? 0, translate: '0 ' + shift + 'px' },
+              { opacity: 1, translate: '0 0' }], {
+              duration: 275, delay: old ? 0 : Math.min(index * 16, 48), fill: 'backwards',
+              easing: 'cubic-bezier(.32, .64, .24, 1)'
+            });
+          }
+        });
+      }
+      return { height: root.height, areas, transform, top: origin, animate };
+    })()`)) as {
+      height: number
+      areas: (Bounds & { radius: number; inset: number })[]
+      transform?: string
+      top: number
+      animate: boolean
+    }
     if (this.surface !== surface || revision !== this.revision || typeof layout?.height !== 'number') return
     this.acrylicAreas = layout.areas.flatMap(({ x, y, width, height, radius, inset }) => {
       const zoom = this.zoom
@@ -715,9 +818,10 @@ export class AgendaFloatWindow {
       return width > 0 && height > 0 ? [{ x, y, width, height, radius }] : []
     })
     const nativeHeight = Math.ceil(layout.height * this.zoom)
+    const anchor = this.anchor ?? bounds
     const rest = {
-      x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - this.width)),
-      y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - nativeHeight)),
+      x: Math.max(area.x, Math.min(anchor.x, area.x + area.width - this.width)),
+      y: Math.max(area.y, Math.min(anchor.y, area.y + area.height - nativeHeight)),
       width: this.width,
       height: nativeHeight
     }
@@ -732,15 +836,35 @@ export class AgendaFloatWindow {
       return
     }
     this.motion = undefined
-    this.settle(surface, rest)
-    await surface.webContents.executeJavaScript(`
+    const fromY = bounds.y + layout.top * this.zoom
+    const moving = layout.animate && Math.abs(fromY - rest.y) > 1
+    const viewportY = Math.floor(Math.min(fromY, rest.y))
+    // Keep the native surface still during the slide. Resize it once the compositor finishes.
+    this.settle(surface, moving ? {
+      ...rest,
+      y: viewportY,
+      height: Math.ceil(Math.max(fromY, rest.y) - viewportY + nativeHeight)
+    } : rest)
+    await surface.webContents.executeJavaScript(`(async () => {
       const main = document.querySelector('main');
+      main.getAnimations().find(animation => animation.id === 'stack-slide')?.cancel();
       main.dataset.align = '';
       main.style.removeProperty('transform');
       main.dataset.visible = '';
-      void 0;
-    `)
+      if (!${moving}) return;
+      const motion = main.animate([
+        { translate: '0 ${(fromY - viewportY) / this.zoom}px' },
+        { translate: '0 ${(rest.y - viewportY) / this.zoom}px' }
+      ], { id: 'stack-slide', duration: 330, easing: 'cubic-bezier(.32, .64, .24, 1)', fill: 'both' });
+      await motion.finished.catch(() => {});
+    })()`)
     if (this.surface !== surface || revision !== this.revision) return
+    if (moving) {
+      this.settle(surface, rest)
+      await surface.webContents.executeJavaScript(`document.querySelector('main').getAnimations()
+        .find(animation => animation.id === 'stack-slide')?.cancel()`)
+      if (this.surface !== surface || revision !== this.revision) return
+    }
     if (entering) {
       surface.showInactive()
       surface.setAlwaysOnTop(true, 'pop-up-menu')

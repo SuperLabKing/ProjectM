@@ -8,7 +8,7 @@ import type { WindowSource } from './agendaWindowCapture'
 import { AgendaFloatWindow, watchAgendaFocus } from './agendaFloatWindow'
 import { glassProperties, glassValue } from './agendaGlass'
 import { AgendaRefraction } from './agendaRefraction'
-import { createAgendaNoticeCard } from './agendaNoticeCard'
+import { createAgendaNoticeCard, createAgendaStackControls, type AgendaCardDetails } from './agendaNoticeCard'
 
 type AgendaTarget = Pick<AgendaItem, 'path' | 'line' | 'reminderId'>
 
@@ -50,7 +50,14 @@ export async function openAgendaItem(
 
 const POSITION_KEY = 'dotpm-agenda-notice-position'
 type NoticePosition = { x: number; y: number }
-type NoticeActions = { open: () => void; snooze: () => void; confirm: () => void }
+type NoticeActions = {
+  open: () => void; snooze: () => void; confirm: () => void
+  postpone?: () => void; cancel?: () => void; details?: AgendaCardDetails
+}
+type ScheduleActions = {
+  key: string; details: AgendaCardDetails
+  confirm: () => Promise<void>; postpone: () => Promise<void>; cancel: () => Promise<void>
+}
 
 export class AgendaNotices {
   private readonly mainDocument = document
@@ -60,13 +67,18 @@ export class AgendaNotices {
   private stacks = new Map<Document, HTMLElement>()
   private dismissals = new Set<() => void>()
   private pending = new Map<number, () => void>()
+  private scheduled = new Map<number, string>()
+  private expanded = false
   private stopWatchingFocus?: () => void
   private previews = new Map<Document, () => void>()
   private previewPositions = new WeakMap<Document, NoticePosition>()
   private position: NoticePosition | null = null
 
   constructor(private plugin: PMPlugin) {
-    this.floating = new AgendaFloatWindow(plugin)
+    this.floating = new AgendaFloatWindow(plugin, undefined, {
+      toggle: () => this.toggleStack(),
+      confirmAll: () => this.dismissNotices([...this.pending.keys()])
+    })
     this.floating.setVisible(false)
     const saved = plugin.app.loadLocalStorage(POSITION_KEY) as Partial<NoticePosition> | null
     if (
@@ -114,7 +126,7 @@ export class AgendaNotices {
     const reduceTransparency = card.ownerDocument.defaultView?.matchMedia(
       '(prefers-reduced-transparency: reduce)'
     ).matches
-    if (!liquid || !strength || reduceTransparency) {
+    if (card.hidden || !liquid || !strength || reduceTransparency) {
       this.clearRefraction(card)
       return
     }
@@ -128,7 +140,7 @@ export class AgendaNotices {
     this.refractions.delete(card)
   }
 
-  show(item: AgendaTarget, message: string, snoozeLabel: string, onSnooze: () => void): void {
+  show(item: AgendaTarget, message: string, snoozeLabel: string, onSnooze: () => void, schedule?: ScheduleActions): void {
     this.stopWatchingFocus ??= watchAgendaFocus((focusedId) => {
       if (
         focusedId !== undefined &&
@@ -137,22 +149,200 @@ export class AgendaNotices {
         return
       this.floating.setVisible(focusedId === undefined)
     })
-    const finish = (snoozed: boolean) => {
-      const dismiss = this.pending.get(id)
-      if (!dismiss) return
-      this.pending.delete(id)
-      dismiss()
-      this.floating.remove(id)
-      if (!this.pending.size) this.stopFocusTracking()
-      if (snoozed) onSnooze()
-    }
+    let processing = false
+    const apply = (action: () => Promise<void>) => safeAsync(async () => {
+      if (processing || !this.pending.has(id)) return
+      processing = true
+      try {
+        await action()
+        this.dismissNotices([id])
+      } catch (error) {
+        this.plugin.showNotice(error instanceof Error ? error.message : t('agenda.reminderActionFailed'))
+      } finally {
+        processing = false
+      }
+    })
     const actions: NoticeActions = {
       open: safeAsync(() => openAgendaItem(this.plugin, item)),
-      confirm: () => finish(false),
-      snooze: () => finish(true)
+      confirm: schedule ? apply(schedule.confirm) : () => this.dismissNotices([id]),
+      postpone: schedule && apply(schedule.postpone),
+      cancel: schedule && apply(schedule.cancel),
+      details: schedule?.details,
+      snooze: () => {
+        if (!processing && this.pending.has(id)) {
+          this.dismissNotices([id])
+          onSnooze()
+        }
+      }
     }
     const id = this.floating.show({ message, snoozeLabel, ...actions })
-    this.pending.set(id, this.present(this.mainDocument, message, snoozeLabel, actions) ?? (() => {}))
+    this.pending.set(id, this.present(this.mainDocument, message, snoozeLabel, actions, id) ?? (() => {}))
+    if (schedule) this.scheduled.set(id, schedule.key)
+    this.syncStack()
+  }
+
+  dismissStale(active: ReadonlySet<string>): void {
+    const ids = [...this.scheduled].filter(([, key]) => !active.has(key)).map(([id]) => id)
+    if (ids.length) this.dismissNotices(ids)
+  }
+
+  private dismissNotices(ids: number[]): void {
+    const dismissals: (() => void)[] = []
+    const exits: Animation[] = []
+    const stack = this.stacks.get(this.mainDocument)
+    for (const id of ids) {
+      const dismiss = this.pending.get(id)
+      this.pending.delete(id)
+      this.scheduled.delete(id)
+      if (!dismiss) continue
+      dismissals.push(dismiss)
+      const card = stack?.querySelector<HTMLElement>(`[data-notice-id="${id}"]`)
+      if (!card) continue
+      card.dataset.stackExiting = ''
+      card.inert = true
+      const exit = this.animateCard(card, true)
+      if (exit) exits.push(exit)
+    }
+    this.floating.removeMany(ids)
+    if (!this.pending.size) this.stopFocusTracking()
+    const settle = () => {
+      const remaining = Array.from(stack?.querySelectorAll<HTMLElement>(
+        '.pm-agenda-notice:not([hidden]):not([data-stack-exiting])'
+      ) ?? [])
+      const previousTop = stack?.getBoundingClientRect().top ?? 0
+      const positions = remaining.map(card => card.getBoundingClientRect().top - previousTop)
+      for (const dismiss of dismissals) dismiss()
+      this.syncStack()
+      if (!stack || !this.canAnimate(stack)) return
+      remaining.forEach((card, index) => {
+        if (card.hidden) return
+        card.getAnimations().find(animation => animation.id === 'pm-notice-reflow')?.cancel()
+        const shift = positions[index] - (card.getBoundingClientRect().top - stack.getBoundingClientRect().top)
+        if (shift) card.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], {
+          id: 'pm-notice-reflow', duration: 270, easing: 'cubic-bezier(.32, .64, .24, 1)'
+        })
+      })
+    }
+    if (exits.length) this.afterCardMotion(exits, settle)
+    else settle()
+  }
+
+  private toggleStack(): void {
+    this.expanded = !this.expanded
+    this.syncStack()
+  }
+
+  private canAnimate(node: HTMLElement): boolean {
+    return node.isConnected && !node.ownerDocument.hidden &&
+      !node.win.matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
+
+  private animateCard(card: HTMLElement, leaving: boolean, delay = 0): Animation | undefined {
+    const running = card.getAnimations().find(animation => animation.id === 'pm-notice-fold')
+    const style = running ? card.win.getComputedStyle(card) : undefined
+    const current = style ? { opacity: style.opacity, translate: style.translate } : undefined
+    running?.cancel()
+    if (card.hidden || !this.canAnimate(card)) return
+    card.dataset.stackMotion = ''
+    const shown = { opacity: 1, translate: '0 0' }
+    const hidden = { opacity: 0, translate: '0 -22px' }
+    return card.animate(leaving ? [current ?? shown, hidden] : [current ?? hidden, shown], {
+      id: 'pm-notice-fold',
+      duration: leaving ? 180 : 300,
+      delay,
+      fill: leaving ? 'forwards' : 'backwards',
+      easing: leaving ? 'cubic-bezier(.4, 0, .55, 1)' : 'cubic-bezier(.32, .64, .24, 1)'
+    })
+  }
+
+  private afterCardMotion(animations: Animation[], settle: () => void): void {
+    // Background tabs may suspend the animation clock while a card is leaving.
+    let finished = false
+    const finish = () => {
+      if (finished) return
+      finished = true
+      settle()
+    }
+    const timer = window.setTimeout(finish, 225)
+    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+      window.clearTimeout(timer)
+      finish()
+    })
+  }
+
+  private fitExpandedStack(stack: HTMLElement, previousTop: number): void {
+    if (this.expanded && this.position) {
+      const viewport = stack.win.innerHeight
+      const requested = Math.min(this.position.y, viewport - Math.min(stack.scrollHeight, viewport - 8) - 4)
+      stack.style.setProperty('--pm-notice-expanded-y', `${Math.max(4, requested)}px`)
+    } else stack.style.removeProperty('--pm-notice-expanded-y')
+    stack.getAnimations().find(animation => animation.id === 'pm-notice-stack-position')?.cancel()
+    const nextTop = stack.getBoundingClientRect().top
+    if (Math.abs(previousTop - nextTop) < 0.5 || !this.canAnimate(stack)) return
+    const bottom = stack.win.innerHeight - 4
+    // Move the scrollport itself so the extra screen space opens up with the cards.
+    stack.animate(
+      [previousTop, nextTop].map(top => ({
+        top: `${top}px`,
+        maxHeight: `${Math.max(0, bottom - top)}px`
+      })),
+      { id: 'pm-notice-stack-position', duration: 330, easing: 'cubic-bezier(.32, .64, .24, 1)' }
+    )
+  }
+
+  private syncStack(): void {
+    if (this.pending.size <= 1) this.expanded = false
+    this.floating.setExpanded(this.expanded)
+    const stack = this.stacks.get(this.mainDocument)
+    if (!stack) return
+    const top = stack.getBoundingClientRect().top
+    const cards = [...stack.querySelectorAll<HTMLElement>(
+      ':scope > .pm-agenda-notice:not([data-preview]):not([data-stack-exiting])'
+    )]
+    const collapsed = cards.length > 1 && !this.expanded
+    const closing = collapsed && stack.hasAttribute('data-stack-expanded')
+    stack.toggleAttribute('data-stack-expanded', this.expanded)
+    cards.forEach((card, index) => {
+      const hidden = collapsed && index > 0
+      if (card.inert !== hidden) {
+        card.inert = hidden
+        if (hidden) {
+          const exit = closing ? this.animateCard(card, true) : undefined
+          const finish = () => {
+            if (exit?.playState === 'idle' || !card.inert || card.hasAttribute('data-stack-exiting')) return
+            card.hidden = true
+            exit?.cancel()
+            this.applyCardStyle(card)
+          }
+          if (exit) this.afterCardMotion([exit], finish)
+          else finish()
+        } else {
+          card.hidden = false
+          this.animateCard(card, false, Math.min(Math.max(0, index - 1) * 16, 48))
+          this.applyCardStyle(card)
+        }
+      }
+      card.toggleAttribute('data-stack-front', collapsed && index === 0)
+    })
+    const previous = stack.querySelector('.pm-agenda-stack-controls')
+    const toggleFocused = previous?.querySelector('.pm-agenda-stack-toggle') === this.mainDocument.activeElement
+    if (cards.length <= 1) {
+      previous?.remove()
+      if (toggleFocused) cards[0]?.querySelector('button')?.focus()
+      if (!stack.childElementCount) {
+        stack.remove()
+        this.stacks.delete(this.mainDocument)
+      }
+      if (stack.isConnected) this.fitExpandedStack(stack, top)
+      return
+    }
+    const { bar, toggle, confirmAll } = createAgendaStackControls(this.mainDocument, cards.length, this.expanded)
+    toggle.addEventListener('click', () => this.toggleStack())
+    confirmAll.addEventListener('click', () => this.dismissNotices([...this.pending.keys()]))
+    previous?.remove()
+    stack.prepend(bar)
+    this.fitExpandedStack(stack, top)
+    if (toggleFocused) toggle.focus({ preventScroll: true })
   }
 
   preview(doc: Document, snoozeLabel: string): void {
@@ -172,6 +362,8 @@ export class AgendaNotices {
   }
 
   private positionStack(stack: HTMLElement, position: NoticePosition | null): void {
+    stack.getAnimations().find(animation => animation.id === 'pm-notice-stack-position')?.cancel()
+    stack.style.removeProperty('--pm-notice-expanded-y')
     if (position) {
       stack.dataset.positioned = 'true'
       stack.style.setProperty('--pm-notice-x', `${position.x}px`)
@@ -239,7 +431,8 @@ export class AgendaNotices {
     doc: Document,
     message: string,
     snoozeLabel: string,
-    actions?: NoticeActions
+    actions?: NoticeActions,
+    id?: number
   ): (() => void) | undefined {
     const win = doc.defaultView
     if (!win) return
@@ -251,17 +444,36 @@ export class AgendaNotices {
     }
     const host = stack
     this.applyStyle(host)
-    const { card, header, open, snooze, confirm } = createAgendaNoticeCard(doc, {
+    const { card, header, open, snooze, confirm, postpone, cancel, cancelPrompt, back } = createAgendaNoticeCard(doc, {
       message,
       snoozeLabel,
-      preview: !actions
+      preview: !actions,
+      details: actions?.details
     })
-    host.append(card)
+    if (id !== undefined) card.dataset.noticeId = String(id)
+    if (actions) host.prepend(card)
+    else host.append(card)
     this.applyCardStyle(card)
     this.attachDrag(header, host)
     if (actions && open && snooze) {
       open.addEventListener('click', actions.open)
-      snooze.addEventListener('click', actions.snooze, { once: true })
+      snooze.addEventListener('click', actions.snooze)
+      if (postpone && actions.postpone) postpone.addEventListener('click', actions.postpone)
+      if (cancel && actions.cancel) cancel.addEventListener('click', actions.cancel)
+      const confirmation = cancel?.parentElement
+      const footer = cancelPrompt?.parentElement
+      if (confirmation && footer && cancelPrompt && cancel && back) {
+        cancelPrompt.addEventListener('click', () => {
+          footer.hidden = true
+          confirmation.hidden = false
+          back.focus()
+        })
+        back.addEventListener('click', () => {
+          confirmation.hidden = true
+          footer.hidden = false
+          cancelPrompt.focus()
+        })
+      }
     }
     const dismiss = (): void => {
       if (!this.dismissals.delete(dismiss)) return
@@ -276,7 +488,7 @@ export class AgendaNotices {
     }
     this.dismissals.add(dismiss)
     if (!actions) this.previews.set(doc, dismiss)
-    confirm.addEventListener('click', actions?.confirm ?? dismiss, { once: true })
+    confirm.addEventListener('click', actions?.confirm ?? dismiss)
     win.addEventListener('pagehide', dismiss, { once: true })
     return dismiss
   }
@@ -289,10 +501,15 @@ export class AgendaNotices {
   clear(): void {
     this.stopFocusTracking()
     this.pending.clear()
+    this.scheduled.clear()
+    this.expanded = false
+    this.floating.setExpanded(false)
     this.floating.clear()
     this.floating.setVisible(false)
     this.desktopPreview?.clear()
     this.desktopPreview = undefined
     for (const dismiss of this.dismissals) dismiss()
+    for (const stack of this.stacks.values()) stack.remove()
+    this.stacks.clear()
   }
 }

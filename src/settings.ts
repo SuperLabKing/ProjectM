@@ -24,6 +24,7 @@ import {
   snoozeDurationLabel,
   SNOOZE_PRESETS
 } from './components/snoozeDuration'
+import { MAX_INTERVAL_REMINDER_LEAD } from './components/timedReminderSchedule'
 import { renderCustomFieldFields, renderCustomFieldOptions, safeAsync } from '@dotpm/ui'
 import {
   countTaskNotesPaletteChanges,
@@ -383,6 +384,52 @@ export class PMSettingTab extends PluginSettingTab {
                 max: 14,
                 step: 1,
                 disabled: () => !this.plugin.settings.notificationsEnabled
+              }
+            },
+            {
+              name: t('settings.notificationStartLeadMinutes.name'),
+              desc: t('settings.notificationIntervalLead.desc'),
+              control: {
+                type: 'slider',
+                key: 'notificationStartLeadMinutes',
+                min: 0,
+                max: MAX_INTERVAL_REMINDER_LEAD,
+                step: 1,
+                disabled: () => !this.plugin.settings.notificationsEnabled
+              }
+            },
+            {
+              name: t('settings.notificationEndLeadMinutes.name'),
+              desc: t('settings.notificationIntervalLead.desc'),
+              control: {
+                type: 'slider',
+                key: 'notificationEndLeadMinutes',
+                min: 0,
+                max: MAX_INTERVAL_REMINDER_LEAD,
+                step: 1,
+                disabled: () => !this.plugin.settings.notificationsEnabled
+              }
+            },
+            {
+              name: t('settings.notificationCatchUp.name'),
+              desc: t('settings.notificationCatchUp.desc'),
+              render: (setting: Setting) => {
+                const { settings } = this.plugin
+                const input = setting.controlEl.createEl('input', {
+                  type: 'number',
+                  value: settings.notificationCatchUpMinutes?.toString() ?? '',
+                  attr: {
+                    min: '1',
+                    step: '1',
+                    placeholder: t('settings.notificationCatchUp.unlimited'),
+                    'aria-label': t('settings.notificationCatchUp.name')
+                  }
+                })
+                input.addEventListener('change', () => {
+                  if (!input.reportValidity()) return
+                  settings.notificationCatchUpMinutes = input.value === '' ? null : input.valueAsNumber
+                  this.persist()
+                })
               }
             },
             {

@@ -491,14 +491,14 @@
 .pm-agenda-notice-stack[data-positioned] {
   --pm-notice-top: clamp(4px, var(--pm-notice-y), max(4px, calc(100dvh - 160px)));
   inset: auto;
-  top: var(--pm-notice-top);
+  top: var(--pm-notice-expanded-y, var(--pm-notice-top));
   left: clamp(4px, var(--pm-notice-x), max(4px, calc(100vw - 354px)));
-  max-height: calc(100dvh - var(--pm-notice-top) - 4px);
+  max-height: calc(100dvh - var(--pm-notice-expanded-y, var(--pm-notice-top)) - 4px);
   overscroll-behavior: contain;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .pm-agenda-notice {
+  .pm-agenda-notice:not([data-stack-motion]) {
     animation: pm-agenda-notice-in 160ms cubic-bezier(0.2, 0.75, 0.25, 1);
   }
   @keyframes pm-agenda-notice-in {

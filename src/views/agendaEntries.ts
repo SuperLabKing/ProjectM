@@ -29,6 +29,12 @@ const dateWithTime = /^(\d{4}-\d{2}-\d{2})(?:[ T]((?:[01]\d|2[0-3]):[0-5]\d))?$/
 const planned =
   /(?:计划|截止)\s*@\s*(~?\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?(?:\s*~\s*(?:\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?|\d{2}:\d{2}))?)(?![\d:])/g
 const checkbox = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ /xXcC~-])\]\s*(.*)$/
+const actual = /(?:开始|进行|完成|搁置|取消)\s*@\s*\d{4}-\d{2}-\d{2}/g
+const legacyActual = /<span class="pm-time pm-time--(start|done|hold|cancel)"/g
+const actualMark = {
+  开始: 'active', 进行: 'active', 完成: 'done', 搁置: 'held', 取消: 'cancelled',
+  start: 'active', done: 'done', hold: 'held', cancel: 'cancelled'
+} as const
 
 export function agendaDate(text: string): AgendaDate | undefined {
   const match = dateWithTime.exec(text)
@@ -46,9 +52,13 @@ export function readChecklistSchedule(
   const task = checkbox.exec(text)
   if (!task) return
   const marker = task[1].toLowerCase()
-  const terminal = marker === 'x' ? 'done' : marker === 'c' || marker === '~' ? 'cancelled' : undefined
-  if (terminal && !includeTerminal) return
   const body = task[2].replace(/<[^>]*>/g, '')
+  const stamp = [...body.matchAll(actual)].at(-1)?.[0].slice(0, 2)
+  const legacy = [...task[2].matchAll(legacyActual)].at(-1)?.[1]
+  const state = marker === 'c' || marker === '~' ? 'cancelled' :
+    actualMark[(stamp ?? legacy) as keyof typeof actualMark] ??
+    (marker === 'x' ? 'done' : marker === '/' ? 'active' : marker === '-' ? 'held' : 'todo')
+  if (!includeTerminal && (state === 'done' || state === 'cancelled')) return
   const plan = [...body.matchAll(planned)].at(-1)
   if (!plan) return
   const [first = '', second] = plan[1].split(/\s*~\s*/)
@@ -66,7 +76,19 @@ export function readChecklistSchedule(
     .replace(/[\s*_~]+$/, '')
     .trim()
   if (!title) return
-  return { title, start, due, mark: terminal ?? (marker === '/' ? 'active' : marker === '-' ? 'held' : 'todo') }
+  return { title, start, due, mark: state }
+}
+
+export function replaceChecklistPlan(text: string, start?: AgendaDate, due?: AgendaDate): string {
+  const match = [...text.matchAll(planned)].at(-1)
+  const first = start ?? due
+  if (match?.index === undefined || !first) return text
+  const date = (value: AgendaDate) => value.day + (value.time ? ' ' + value.time : '')
+  const end = start && due
+    ? '~' + (start.day === due.day && due.time ? due.time : date(due))
+    : ''
+  const token = (start ? '计划' : '截止') + ' @ ' + date(first) + end
+  return text.slice(0, match.index) + token + text.slice(match.index + match[0].length)
 }
 
 export function reminderTime(start?: AgendaDate, due?: AgendaDate): AgendaDate | undefined {

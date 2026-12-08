@@ -3,8 +3,10 @@ import { Temporal, t } from '@dotpm/core'
 import { safeAsync } from '@dotpm/ui'
 import { AgendaNotices } from '#ui/agendaNavigation'
 import type { WindowSource } from '#ui/agendaWindowCapture'
-import { reminderTime, type AgendaItem } from '../views/agendaEntries'
+import type { AgendaItem } from '../views/agendaEntries'
 import { snoozeDuration, snoozeDurationLabel } from './snoozeDuration'
+import { intervalReminderKey, reminderSlots, shouldSendReminder, type ReminderSlot } from './timedReminderSchedule'
+import { applyReminderAction, shiftedReminderPlan, type ReminderAction } from './agendaReminderActions'
 
 const STORAGE_KEY = 'dotpm-timed-reminders-shown'
 const SNOOZE_KEY = 'dotpm-reminders-snoozed'
@@ -14,12 +16,7 @@ const MINUTE_MS = 60_000
 
 type ReminderTarget = Pick<AgendaItem, 'path' | 'line'> & { reminderId: string }
 
-interface TimedItem {
-  id: string
-  time: string
-  at: number
-  item: AgendaItem
-}
+type TimedItem = ReminderSlot & { key: string; item: AgendaItem & ReminderTarget }
 
 export class TimedReminders {
   private interval: number | null = null
@@ -33,6 +30,7 @@ export class TimedReminders {
   private snoozeCounts = new Map<string, number>()
   private snoozeListeners = new Set<() => void>()
   private notices: AgendaNotices
+  private changing = new Set<string>()
 
   constructor(private plugin: PMPlugin) {
     const { app } = plugin
@@ -63,11 +61,13 @@ export class TimedReminders {
     this.plugin.registerEvent(app.vault.on('modify', invalidate))
     this.plugin.registerEvent(app.vault.on('delete', invalidate))
     this.plugin.registerEvent(app.vault.on('rename', invalidate))
-    this.interval = window.setInterval(
-      safeAsync(() => this.check()),
-      CHECK_MS
-    )
+    const check = safeAsync(() => this.check())
+    this.interval = window.setInterval(check, CHECK_MS)
     this.plugin.registerInterval(this.interval)
+    this.plugin.registerDomEvent(window, 'focus', check)
+    this.plugin.registerDomEvent(document, 'visibilitychange', () => {
+      if (!document.hidden) check()
+    })
   }
 
   stop(): void {
@@ -108,29 +108,84 @@ export class TimedReminders {
     return () => this.snoozeListeners.delete(listener)
   }
 
-  notifyOnce(key: string, item: ReminderTarget, message: string): void {
-    if (this.shown.has(key) || this.snoozed.has(item.reminderId)) return
+  notifyOnce(key: string, item: ReminderTarget, message: string, snoozeKey = item.reminderId, slot?: TimedItem): void {
+    if (this.shown.has(key) || this.snoozed.has(snoozeKey)) return
     this.shown.add(key)
     this.plugin.app.saveLocalStorage(STORAGE_KEY, [...this.shown])
-    this.show(item, message)
+    this.show(item, message, snoozeKey, slot)
   }
 
-  private show(item: ReminderTarget, message: string): void {
+  private show(item: ReminderTarget, message: string, snoozeKey = item.reminderId, slot?: TimedItem): void {
     const minutes = snoozeDuration(this.plugin.settings.snoozeMinutes)
     this.notices.show(item, message, t('agenda.snooze', { duration: snoozeDurationLabel(minutes) }), () => {
-      this.snoozed.set(item.reminderId, Date.now() + minutes * MINUTE_MS)
+      this.snoozed.set(snoozeKey, Date.now() + minutes * MINUTE_MS)
       this.saveSnoozed()
       this.snoozeCounts.set(item.reminderId, this.snoozeCount(item.reminderId) + 1)
       this.plugin.app.saveLocalStorage(SNOOZE_COUNT_KEY, Object.fromEntries(this.snoozeCounts))
       for (const listener of this.snoozeListeners) listener()
-    })
+    }, slot && this.scheduleActions(slot, minutes))
+  }
+
+  private scheduleActions(slot: TimedItem, minutes: number) {
+    const { phase, item, time } = slot
+    const ending = phase === 'end' || (phase === 'point' && item.statusTone === 'active')
+    const format = (start?: AgendaItem['start'], due?: AgendaItem['due']) => {
+      if (start?.time && due?.time)
+        return start.day === due.day ? start.time + '–' + due.time : start.day + ' ' + start.time + ' – ' + due.day + ' ' + due.time
+      return start?.time ?? due?.time ?? time
+    }
+    const plan = shiftedReminderPlan(item, phase, minutes)
+    return {
+      key: this.displayKey(slot),
+      details: {
+        primaryLabel: t(ending ? 'agenda.completeReminder' : 'agenda.confirmReminder'),
+        phaseLabel: phase === 'point' ? time : t(phase === 'start' ? 'agenda.beforeStart' : 'agenda.beforeEnd', { time }),
+        planLabel: t('agenda.reminderPlan', { time: format(item.start, item.due) }),
+        postponeLabel: t('agenda.postponePlan', {
+          duration: snoozeDurationLabel(minutes), time: format(plan.start, plan.due)
+        })
+      },
+      confirm: () => this.change(slot, ending ? 'done' : 'start', minutes),
+      postpone: () => this.change(slot, 'postpone', minutes),
+      cancel: () => this.change(slot, 'cancel', minutes)
+    }
+  }
+
+  private async change(slot: TimedItem, action: ReminderAction, minutes: number): Promise<void> {
+    const id = slot.item.reminderId
+    if (this.changing.has(id)) throw new Error(t('agenda.reminderActionFailed'))
+    this.changing.add(id)
+    try {
+      await applyReminderAction(this.plugin, slot.item, slot.phase, action, minutes)
+      if (action === 'postpone' && slot.phase === 'point') {
+        this.shown.delete(slot.key)
+        this.plugin.app.saveLocalStorage(STORAGE_KEY, [...this.shown])
+      }
+      let removed = false
+      for (const current of this.scheduled) {
+        if (current.item.reminderId === id && (action !== 'start' || current.phase === 'start'))
+          removed = this.snoozed.delete(current.key) || removed
+      }
+      if (removed) this.saveSnoozed()
+      this.revision++
+    } finally {
+      this.changing.delete(id)
+    }
   }
 
   private saveSnoozed(): void {
     this.plugin.app.saveLocalStorage(SNOOZE_KEY, Object.fromEntries(this.snoozed))
   }
 
-  async check(): Promise<void> {
+  private displayKey(slot: TimedItem): string {
+    return JSON.stringify([slot.key, slot.at, slot.item.start, slot.item.due, slot.item.statusTone])
+  }
+
+  private timedTitle({ item }: TimedItem): string {
+    return t('agenda.reminderTitle', { task: item.title, source: item.source })
+  }
+
+  async check(checkAt?: number): Promise<void> {
     if (this.interval === null || !this.plugin.index.ready || this.loading) return
     if (!this.plugin.settings.notificationsEnabled && !this.snoozed.size) return
     const revision = this.revision
@@ -146,16 +201,28 @@ export class TimedReminders {
         const zone = Temporal.Now.timeZoneId()
         this.activeItems.clear()
         this.scheduled = items.flatMap((item) => {
-          if (!item.reminderId) return []
-          this.activeItems.set(item.reminderId, item)
-          const when = reminderTime(item.start, item.due)
-          if (!when?.time) return []
-          const at = Temporal.PlainDateTime.from(`${when.day}T${when.time}`).toZonedDateTime(zone).epochMilliseconds
-          return [{ id: item.reminderId, time: when.time, at, item }]
+          const id = item.reminderId
+          if (!id) return []
+          this.activeItems.set(id, item)
+          return reminderSlots(item.start, item.due, zone).filter(
+            slot => slot.phase !== 'start' || item.statusTone !== 'active'
+          ).map((slot) => ({
+            ...slot,
+            key: slot.phase === 'point' ? id : intervalReminderKey(id, slot),
+            item: { ...item, reminderId: id }
+          }))
         })
+        const scheduledKeys = new Set(this.scheduled.map(({ key }) => key))
+        this.notices.dismissStale(new Set(this.scheduled.map(slot => this.displayKey(slot))))
         let removed = false
         for (const id of terminal) {
           if (!this.activeItems.has(id) && this.snoozed.delete(id)) removed = true
+        }
+        for (const key of this.snoozed.keys()) {
+          if (key.startsWith('interval:') && !scheduledKeys.has(key)) {
+            this.snoozed.delete(key)
+            removed = true
+          }
         }
         if (removed) this.saveSnoozed()
         this.loadedRevision = revision
@@ -164,22 +231,25 @@ export class TimedReminders {
       }
     }
     if (!this.plugin.settings.notificationsEnabled) return
-    const now = Date.now()
+    const now = checkAt ?? Date.now()
     for (const [id, until] of this.snoozed) {
       if (now < until) continue
       this.snoozed.delete(id)
       this.saveSnoozed()
+      const timed = this.scheduled.find(slot => slot.key === id)
+      if (timed) {
+        this.show(timed.item, this.timedTitle(timed), id, timed)
+        continue
+      }
       const item = this.activeItems.get(id)
       if (item)
         this.show({ ...item, reminderId: id }, t('agenda.snoozedReminder', { task: item.title, source: item.source }))
     }
-    for (const { id, time, at, item } of this.scheduled) {
-      if (at > now || now - at >= MINUTE_MS) continue
-      this.notifyOnce(
-        id,
-        { ...item, reminderId: id },
-        t('agenda.timeReminder', { time, task: item.title, source: item.source })
-      )
+    const { notificationStartLeadMinutes, notificationEndLeadMinutes, notificationCatchUpMinutes } = this.plugin.settings
+    for (const slot of this.scheduled) {
+      if (this.changing.has(slot.item.reminderId)) continue
+      if (!shouldSendReminder(slot, now, notificationStartLeadMinutes, notificationEndLeadMinutes, notificationCatchUpMinutes)) continue
+      this.notifyOnce(slot.key, slot.item, this.timedTitle(slot), slot.key, slot)
     }
   }
 }

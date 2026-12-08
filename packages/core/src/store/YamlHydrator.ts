@@ -236,6 +236,8 @@ export function mapRawToTask(r: Record<string, unknown>, overrides?: Partial<Tas
     due: (r.due as string) ?? '',
     progress: typeof r.progress === 'number' ? r.progress : 0,
     completed: (r.completed as string) ?? '',
+    actualStartedAt: typeof r.actualStartedAt === 'string' ? r.actualStartedAt : undefined,
+    actualFinishedAt: typeof r.actualFinishedAt === 'string' ? r.actualFinishedAt : undefined,
     // On the metadataCache path `r` is Obsidian's live frontmatter object, so these
     // containers are copied, not aliased: sharing them would let an edit corrupt the cache.
     assignees: stringList(r.assignees),

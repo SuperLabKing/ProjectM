@@ -56,6 +56,8 @@ export const TASK_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   'createdAt',
   'updatedAt',
   'completed',
+  'actualStartedAt',
+  'actualFinishedAt',
   'recurrence',
   'timeEstimate',
   'timeLogs',
@@ -184,6 +186,8 @@ export function buildTaskFrontmatter(
   }
   if (task.summary?.trim()) fm.pmSummary = task.summary.trim()
   if (task.completed) fm.completed = task.completed
+  if (task.actualStartedAt) fm.actualStartedAt = task.actualStartedAt
+  if (task.actualFinishedAt) fm.actualFinishedAt = task.actualFinishedAt
   if (task.recurrence) fm.recurrence = task.recurrence
   if (task.timeEstimate !== undefined) fm.timeEstimate = task.timeEstimate
   if (task.timeLogs?.length) fm.timeLogs = task.timeLogs

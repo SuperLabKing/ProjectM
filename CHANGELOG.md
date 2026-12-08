@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.27] - 2026-12-08
+
+- Catch up on missed timed reminders after Obsidian resumes or reopens. The catch-up window is configurable and unlimited by default.
+- For planned time ranges, send separate start and end reminders with configurable lead times. Both default to 10 minutes.
+- Stack concurrent reminders in Obsidian and in the desktop window. Expanded stacks slide upward when more room is needed and return to their original position when collapsed. Close reminders individually or all at once.
+- Start or complete a timed item directly from its reminder card. Snooze only the alert, postpone the plan, or cancel the item after confirmation. Before starting, postponing shifts both ends of a planned range. Near the end of an active item, it shifts only the planned end.
+
 ## [0.0.26] - 2026-12-07
 
 - Open task notes in a reusable native Obsidian split beside the project table. Open another task from the table or click its blank area to close the split after saving.

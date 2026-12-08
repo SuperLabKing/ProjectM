@@ -68,6 +68,8 @@ export interface Task {
   priority: TaskPriority
   start: string // YYYY-MM-DD, empty string = unset
   due: string // YYYY-MM-DD, empty string = unset
+  actualStartedAt?: string
+  actualFinishedAt?: string
   progress: number // 0-100
   completed: string // YYYY-MM-DD, empty string = not completed; stamped when status becomes complete
   assignees: string[]
@@ -418,6 +420,9 @@ export interface PMSettings {
   globalTeamMembers: string[]
   notificationsEnabled: boolean
   notificationLeadDays: number
+  notificationStartLeadMinutes: number
+  notificationEndLeadMinutes: number
+  notificationCatchUpMinutes: number | null
   agendaSourceFilter: AgendaSourceFilter
   snoozeMinutes: number
   agendaWindowRefraction: boolean
@@ -554,6 +559,9 @@ export const DEFAULT_SETTINGS: PMSettings = {
   dateFormat: '',
   notificationsEnabled: true,
   notificationLeadDays: 2,
+  notificationStartLeadMinutes: 10,
+  notificationEndLeadMinutes: 10,
+  notificationCatchUpMinutes: null,
   agendaSourceFilter: 'checklist',
   snoozeMinutes: 10,
   agendaWindowRefraction: false,

@@ -14,3 +14,7 @@ export class EditingEnhancements {
 export function editingDefinitions(plugin: EditingEnhancements): SettingDefinitionRender[]
 
 export function checklistWorkTime(description: string, vault: Vault): { minutes: number; running: boolean }
+
+export function changeReminderChecklistState(
+  source: string, lineNumber: number, next: 'start' | 'done' | 'cancel', now: number, vault: Vault
+): string
