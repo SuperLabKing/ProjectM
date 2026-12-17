@@ -24,8 +24,8 @@ const TIME_MARKER = /\*?(计划|开始|进行|完成|搁置|取消) @[ \t]?(~\d{
 const LEGACY_PLAN = /<span class="pm-time pm-time--plan">(?:<span[^>]*>[^<]*<\/span>|[^<])*<\/span>/g;
 const TASK_LINE = /^\s*(?:[-*+]|\d+\.)\s+\[(?: |x|X)\]/;
 
-// Segment start (or completion time), accumulated milliseconds, original start, optional automatic parent state.
-const TASK_CLOCK = /[ \t]*%%dotpm-clock:(\d+),(\d+)(?:,(\d+)(?:,auto-(start|done|cancel|hold))?)?%%/;
+// Segment start (or completion time), accumulated milliseconds, original start, optional closed intervals, optional automatic parent state.
+const TASK_CLOCK = /[ \t]*%%dotpm-clock:(\d+),(\d+)(?:,(\d+)(?:,spans=(\d+-\d+(?:;\d+-\d+)*))?(?:,auto-(start|done|cancel|hold))?)?%%/;
 
 function taskTimestamp(now) {
   const date = new Date(now);
@@ -343,7 +343,7 @@ class InlineTaskState {
     const clock = TASK_CLOCK.exec(text);
     const startedAt = Number(clock?.[3]) ||
       (previousStart ? Date.parse(previousStart.replace(" ", "T")) : 0) || 0;
-    const automaticState = current === clock?.[4] ? current : "";
+    const automaticState = current === clock?.[5] ? current : "";
     return { current, previousStart, startedAt, automaticState };
   }
 
@@ -361,6 +361,10 @@ class InlineTaskState {
     // A completed interval counts if the task resumes. An explicit hold has no running segment.
     const elapsed = accumulated + (segment ? Math.max(0, now - segment) :
       !savedClock && knownStart && current !== "hold" && current !== "cancel" ? Math.max(0, now - knownStart) : 0);
+    const spans = recordedSpans(savedClock, startedAt, line.text);
+    const activeFrom = segment || (!savedClock && current === "start" ? knownStart : 0);
+    if (activeFrom && now > activeFrom) spans.push([activeFrom, now]);
+    const history = encodeSpans(spans, startedAt, elapsed);
     let text = line.text.replace(TASK_CLOCK, "").replace(InlineTaskState.STATE_SPAN, "")
       .replace(TIME_MARKER, (marker, label) => label === "计划" ? marker : "")
       .replace(LEGACY_PLAN, marker => {
@@ -373,13 +377,13 @@ class InlineTaskState {
     if (checked) {
       const clockAt = next === "start" || next === "done" ? now : 0;
       const clock = startedAt || next === "hold" || automaticState
-        ? " %%dotpm-clock:" + clockAt + "," + elapsed + "," + startedAt + (automaticState ? ",auto-" + automaticState : "") + "%%"
+        ? " %%dotpm-clock:" + clockAt + "," + elapsed + "," + startedAt + history + (automaticState ? ",auto-" + automaticState : "") + "%%"
         : "";
       const marker = InlineTaskState.stampTime(next, startedAt ? taskTimestamp(startedAt) : null, now,
         savedClock || knownStart || next === "hold" ? elapsed : null);
       text = text.trimEnd() + clock + " " + marker + " ";
     } else if (pauseTodoClock && startedAt) {
-      text = text.trimEnd() + " %%dotpm-clock:0," + elapsed + "," + startedAt + "%% ";
+      text = text.trimEnd() + " %%dotpm-clock:0," + elapsed + "," + startedAt + history + "%% ";
     } else if (keepCompletedClock && startedAt && savedClock) {
       text = text.trimEnd() + savedClock[0].replace(/,auto-(?:start|done|cancel|hold)%%$/, "%%") + " ";
     }
@@ -658,31 +662,76 @@ function readProgressTask(text) {
   return { current: /^[x]$/i.test(marker) ? "done" : "todo" };
 }
 
+function recordedSpans(clock, startedAt, text) {
+  if (!clock || !Number(clock[2])) return [];
+  const elapsed = Number(clock[2]);
+  if (clock[4]) {
+    const spans = clock[4].split(";").map(pair => pair.split("-").map(Number));
+    if (spans.every(([start, end]) => start > 0 && end > start) &&
+        spans.reduce((sum, [start, end]) => sum + end - start, 0) <= elapsed) return spans;
+    return [];
+  }
+  const edge = Number(clock[1]);
+  if (!startedAt) return edge >= elapsed ? [[edge - elapsed, edge]] : [];
+  // Legacy clocks do not store pauses. Only infer a continuous span when
+  // its duration agrees with the end timestamp (visible stamps omit seconds).
+  const end = startedAt + elapsed;
+  if (edge && edge < end) return [];
+  if (!edge) {
+    const stamp = [...text.matchAll(TIME_MARKER)].findLast(match => match[1] !== "计划");
+    const stop = stamp && Date.parse(stamp[2].replace(" ", "T"));
+    if (stop && Math.abs(stop - end) >= 60000) return [];
+  }
+  if (edge > end && !/(?:开始|进行) @/.test(text)) return [];
+  return [[startedAt, end]];
+}
+
+function encodeSpans(spans, startedAt, elapsed) {
+  if (!spans.length || (spans.length === 1 && spans[0][0] === startedAt && spans[0][1] === startedAt + elapsed)) return "";
+  const valid = spans.filter(([start, end]) => start > 0 && end > start);
+  return valid.length ? ",spans=" + valid.map(pair => pair.join("-")).join(";") : "";
+}
+
 function checklistWorkTime(description, vault, now = Date.now()) {
   const doc = Text.of(description.split(/\r?\n/));
   const tasks = InlineTaskState.taskTree(doc, Number(vault.getConfig("tabSize")) || 4, { readTask: readProgressTask });
   let elapsed = 0;
+  const intervals = [];
   let running = false;
   for (const node of tasks.values()) {
-    // A parent timer describes the span of its children, so only sum individual items.
+    // A parent timer describes the span of its children, so only count individual items.
     if (taskChildren(node).length) continue;
     const { line, task } = node;
     const clock = TASK_CLOCK.exec(line.text);
     if (clock) {
-      elapsed += Number(clock[2]);
+      const spans = recordedSpans(clock, task.startedAt, line.text);
+      for (const span of spans) intervals.push(span);
+      // Time without a reliable position cannot safely be deduplicated.
+      elapsed += Number(clock[2]) - spans.reduce((sum, [start, end]) => sum + end - start, 0);
     } else {
       const stamp = [...line.text.matchAll(TIME_MARKER)].findLast(match => match[1] !== "计划");
       const legacyStamp = [...line.text.matchAll(InlineTaskState.STATE_SPAN)].at(-1);
       const duration = stamp?.[4] ?? legacyStamp?.[3].match(/[（(]耗时[^）)]+[）)]/)?.[0];
+      let durationMs = 0;
       for (const [, value, unit] of duration?.matchAll(/(\d+)(天|小时|分|秒)/g) ?? []) {
-        elapsed += Number(value) * ({ 天: 86400000, 小时: 3600000, 分: 60000, 秒: 1000 })[unit];
+        durationMs += Number(value) * ({ 天: 86400000, 小时: 3600000, 分: 60000, 秒: 1000 })[unit];
       }
+      const stop = stamp && Date.parse(stamp[2].replace(" ", "T"));
+      if (task.current !== "start" && stamp?.[2].includes(":") && stop > durationMs && durationMs) {
+        intervals.push([stop - durationMs, stop]);
+      } else elapsed += durationMs;
     }
     const segment = clock ? Number(clock[1]) : task.startedAt;
     if (task.current === "start" && segment > 0) {
       running = true;
-      elapsed += Math.max(0, now - segment);
+      if (now > segment) intervals.push([segment, now]);
     }
+  }
+  intervals.sort((a, b) => a[0] - b[0]);
+  let coveredUntil = 0;
+  for (const [start, end] of intervals) {
+    elapsed += Math.max(0, end - Math.max(start, coveredUntil));
+    coveredUntil = Math.max(coveredUntil, end);
   }
   return { minutes: Math.round(elapsed / 60000), running };
 }
@@ -3755,7 +3804,13 @@ async function installDatePicker({ plugin, app, obsidian }) {
         } else if (clock && oldStamp && state.current !== "start") elapsed = Math.max(0, elapsed + parsed - oldStamp);
         if (clock) {
             if (kind !== "start" && state.current === "done") segment = parsed;
-            const suffix = clock[4] ? ",auto-" + clock[4] : "";
+            const spans = recordedSpans(clock, oldStart, text);
+            if (state.current === "start" && kind === "start" && Number(clock[1]) > 0 && segment > Number(clock[1])) {
+                spans.push([Number(clock[1]), segment]);
+            }
+            if (spans.length && kind === "start") spans[0][0] = newStart;
+            if (spans.length && kind !== "start" && oldStamp) spans.at(-1)[1] += parsed - oldStamp;
+            const suffix = encodeSpans(spans, newStart, elapsed) + (clock[5] ? ",auto-" + clock[5] : "");
             text = text.replace(TASK_CLOCK, " %%dotpm-clock:" + segment + "," + elapsed + "," + newStart + suffix + "%%");
         }
         if (current) {

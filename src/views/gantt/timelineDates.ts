@@ -13,7 +13,7 @@ const linePrefix = /^((?:[ \t]*>[ \t]?)*)([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)?/
 const timestamp = '(\\d{4}-\\d{2}-\\d{2}(?:[ T]\\d{2}:\\d{2})?)'
 const stateDate = new RegExp('(开始|进行|完成|搁置|取消)\\s*@\\s*' + timestamp, 'g')
 const recordedStart = new RegExp('data-pm-start="' + timestamp + '"|始于\\s*@\\s*' + timestamp, 'g')
-const taskClock = /%%dotpm-clock:\d+,\d+,(\d+)(?:,auto-(start|done|cancel|hold)(,manual)?)?%%/
+const taskClock = /%%dotpm-clock:\d+,\d+,(\d+)(?:,spans=\d+-\d+(?:;\d+-\d+)*)?(?:,auto-(start|done|cancel|hold)(,manual)?)?%%/
 const automaticMarks: Record<string, TimelineChecklistEntry['mark']> = {
   start: 'active', done: 'done', cancel: 'cancelled', hold: 'held'
 }

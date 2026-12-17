@@ -822,3 +822,66 @@ button.pm-task-note-mark {
 }
 button.pm-task-note-mark:hover,
 button.pm-task-note-mark:focus-visible { color: var(--interactive-accent); }
+
+/* Keep the title readable as the task pane narrows. Only the table scrolls sideways. */
+.pm-table-view > .pm-table-wrapper {
+  min-width: 0;
+  container: pm-task-grid / inline-size;
+}
+
+.pm-task-table:not(.pm-table-column-measure) thead th.pm-task-title-header {
+  left: 0;
+  z-index: 11;
+}
+
+.pm-task-table:not(.pm-table-column-measure) .pm-table-row > .pm-table-cell-title {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  min-width: 0;
+  padding-left: min(calc(var(--depth, 0) * var(--pm-tree-indent) + 8px), var(--pm-title-indent-max));
+  background: var(--background-primary);
+  box-shadow: 1px 0 var(--background-modifier-border);
+}
+
+.pm-task-table:not(.pm-table-column-measure) .pm-table-row:is(:hover, .pm-table-row--selected) > .pm-table-cell-title {
+  background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-primary));
+}
+
+.pm-task-table:not(.pm-table-column-measure) .pm-table-row .pm-table-title-inner {
+  flex-wrap: wrap;
+  gap: 3px 5px;
+}
+
+.pm-task-table:not(.pm-table-column-measure) .pm-table-row .pm-table-title-inner .pm-task-title-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  max-width: calc(100% - 24px);
+  text-overflow: clip;
+}
+
+@container pm-task-grid (max-width: 1200px) {
+  .pm-task-table:not(.pm-table-column-measure) :is(th.pm-table-th-resizable, td.pm-table-cell) {
+    padding-inline: 4px;
+  }
+}
+
+.pm-task-table:not(.pm-table-column-measure) :is(th, td):is(.pm-table-cell-number, .pm-table-cell-select, .pm-table-cell-actions) {
+  padding-inline: 1px;
+}
+.pm-task-table:not(.pm-table-column-measure) .pm-table-row .pm-table-title-inner > .pm-icon-btn--hover-only {
+  width: 20px;
+  padding-inline: 1px;
+}
+@container pm-task-grid (max-width: 960px) {
+  .pm-task-table:not(.pm-table-column-measure) .pm-table-row > .pm-table-cell-title {
+    padding-right: 3px;
+  }
+  .pm-task-table:not(.pm-table-column-measure) .pm-table-row > td.pm-table-cell {
+    padding-inline: 2px;
+  }
+  .pm-task-table:not(.pm-table-column-measure) .pm-table-row .pm-chip {
+    padding-inline: 4px;
+  }
+}

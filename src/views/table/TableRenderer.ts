@@ -11,7 +11,6 @@ import {
   type FlatTask,
   type ViewFields,
   SORT_KEYS,
-  columnWidth,
   tidyFields,
   viewFieldLabel,
   flattenTasks,
@@ -27,7 +26,8 @@ import { renderAddButton, childTreeGuides, compareTasks } from '@dotpm/ui'
 import { openTaskModal } from '#ui/ModalFactory'
 import { openAddTask } from '../addTask'
 import { renderTaskRow, updateSelectedRow, updateSelectAllCheckbox } from './TableRow'
-import { attachColumnResize, createTableColumns, FILL_TITLE_WIDTH } from './TableColumns'
+import { attachColumnResize } from './TableColumns'
+import { taskColumns } from './TaskColumnLayout'
 import { attachColumnAlignment, syncTableCellAlignment } from './TableColumnAlignment'
 import { TreeRowDrag, type TreeDrop } from '../TreeRowDrag'
 import { assignGroup, saveProjectGroups } from '#store/ProjectTaskGroups'
@@ -123,16 +123,7 @@ export function renderTable(ctx: TableContext): void {
     })
   })
   const table = wrapper.createEl('table', { cls: 'pm-table pm-task-table' })
-  const updateWidth = createTableColumns(
-    table,
-    [34, 32, 32],
-    ctx.columns.map((id) => ({
-      id,
-      defaultWidth: columnWidth({}, id) ?? FILL_TITLE_WIDTH,
-      width: columnWidth(ctx.fields, id)
-    })),
-    40
-  )
+  const layout = taskColumns(table, wrapper, ctx.columns, ctx.fields)
   ctx.state.rowDrag =
     ctx.manualOrder || groupsFor(ctx).length > 0
       ? new TreeRowDrag(
@@ -190,6 +181,7 @@ export function renderTable(ctx: TableContext): void {
   for (const id of ctx.columns) {
     const label = viewFieldLabel(id, customFields)
     const th = hrow.createEl('th')
+    if (id === 'title') th.addClass('pm-task-title-header')
     const key = ctx.manualOrder ? undefined : SORT_KEYS.find((k) => k === id)
     if (key) {
       th.addClass('pm-table-th-sortable')
@@ -221,10 +213,10 @@ export function renderTable(ctx: TableContext): void {
       th,
       table,
       id,
-      (width) => updateWidth(id, width ?? columnWidth(ctx.fields, id)),
-      (width) => {
+      (width) => layout.preview(id, width),
+      () => {
         const list = (ctx.fields.table ??= { visible: [...ctx.columns] })
-        list.widths = { ...list.widths, [id]: width }
+        list.widths = { ...list.widths, ...layout.commit() }
         tidyFields(ctx.fields, ctx.scope.fieldCatalog())
         calibrateRowHeight(ctx)
         ctx.onFieldsChange()
@@ -253,8 +245,13 @@ export function renderTable(ctx: TableContext): void {
   ctx.state.resizeObserver?.disconnect()
   let viewportHeight = wrapper.clientHeight
   let bodyHeight = ctx.state.tableBody.getBoundingClientRect().height
-  ctx.state.resizeObserver = new ResizeObserver(() => {
-    if (ctx.state.rowDrag?.isPreviewing()) return
+  // Changing column widths can wrap a title and resize the observed body.
+  // Batch those writes outside the ResizeObserver delivery cycle.
+  let pending = false
+  const reflow = () => {
+    pending = false
+    if (!wrapper.isConnected || ctx.state.wrapper !== wrapper || ctx.state.rowDrag?.isPreviewing()) return
+    layout.reflow()
     const nextViewportHeight = wrapper.clientHeight
     const nextBodyHeight = ctx.state.tableBody?.getBoundingClientRect().height ?? 0
     if (nextViewportHeight === viewportHeight && nextBodyHeight === bodyHeight) return
@@ -266,6 +263,11 @@ export function renderTable(ctx: TableContext): void {
     const { start, end } = computeWindow(ctx.state)
     if (start === ctx.state.windowStart && end === ctx.state.windowEnd) return
     ctx.state.renderWindow?.()
+  }
+  ctx.state.resizeObserver = new ResizeObserver(() => {
+    if (pending) return
+    pending = true
+    wrapper.win.requestAnimationFrame(reflow)
   })
   ctx.state.resizeObserver.observe(wrapper)
   ctx.state.resizeObserver.observe(ctx.state.tableBody)
@@ -521,6 +523,7 @@ function calibrateRowHeight(ctx: TableContext): void {
   if (measured <= 0 || Math.abs(measured - state.rowHeight) <= 1) return
 
   state.rowHeight = measured
+  if (state.windowStart === 0 && state.windowEnd === state.windowLength && computeWindow(state).end === state.windowEnd) return
   state.calibrating = true
   renderWindowRows(ctx)
   state.calibrating = false
