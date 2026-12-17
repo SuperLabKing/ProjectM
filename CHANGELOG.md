@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.28] - 2026-12-17
+
+- Fit task columns to the available pane width, resize adjacent columns when dragging a divider, and keep full task titles visible with wrapping and a pinned column.
+- Count overlapping checklist timers only once per task. Preserve separate work intervals across pauses and keep legacy durations when their timing cannot be reconstructed.
+
 ## [0.0.27] - 2026-12-08
 
 - Catch up on missed timed reminders after Obsidian resumes or reopens. The catch-up window is configurable and unlimited by default.
