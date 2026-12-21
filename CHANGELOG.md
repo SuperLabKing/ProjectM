@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.29] - 2026-12-21
+
+- Sync checklist progress through the open editor to avoid external merge prompts while editing. Defer updates during composition and date entry.
+- Correct noon expressions in date previews and suggestions, including 10:00.
+- Prioritize Enter and numpad Enter in picker inputs while respecting IME composition.
+
 ## [0.0.28] - 2026-12-17
 
 - Fit task columns to the available pane width, resize adjacent columns when dragging a divider, and keep full task titles visible with wrapping and a pinned column.

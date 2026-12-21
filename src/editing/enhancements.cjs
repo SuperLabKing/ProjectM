@@ -2107,6 +2107,29 @@ class EditingEnhancements {
           const cache = metadataCache.getFileCache(file);
           if (cache?.listItems?.some(item => typeof item.task === "string")) tracked.add(file);
           if (updated !== source) {
+            // A second disk write while the user types triggers Obsidian's external merge.
+            // Patch only the progress property in the live document and let the editor save.
+            const editors = this.app.workspace.getLeavesOfType("markdown")
+              .map(leaf => leaf.view)
+              .filter(view => view.file === file && view.getMode?.() === "source")
+              .map(view => view.editor?.cm);
+            if (editors.length) {
+              const doc = source.replace(/\r\n/g, "\n");
+              if (editors.some(cm => !cm || cm.composing || cm.dom.ownerDocument.querySelector(".dotpm-dm-pop") ||
+                  cm.state.doc.toString() !== doc)) {
+                queue(file, 750);
+                return;
+              }
+              const before = PROGRESS_YAML.exec(doc);
+              const after = PROGRESS_YAML.exec(updated.replace(/\r\n/g, "\n"));
+              if (!before || !after || before.index !== after.index) return;
+              editors[0].dispatch({
+                changes: { from: before.index, to: before.index + before[0].length, insert: after[0] },
+                annotations: Transaction.addToHistory.of(false),
+              });
+              tracked.add(file);
+              return;
+            }
             await vault.process(file, current => disposed || this.isLinkedRollupTask(file) ? current :
               updateSavedTaskProgress(current, tabSize, hadTasks));
             tracked.add(file);
@@ -3628,7 +3651,7 @@ async function installDatePicker({ plugin, app, obsidian }) {
                 }
                 if (period === "pm") hour = hour % 12 + 12;
                 else if (period === "am") hour %= 12;
-                else if (period === "noon" && hour < 11) hour += 12;
+                else if (period === "noon" && hour >= 1 && hour <= 3) hour += 12;
                 date.setHours(hour, minute, 0, 0); hasTime = true;
             } else {
                 if (!explicitDate || period) return null;
@@ -5189,10 +5212,23 @@ async function installDatePicker({ plugin, app, obsidian }) {
         }
     }
 
+    const plainEnter = e => (e.key === "Enter" || e.code === "NumpadEnter" || e.code === "Enter") &&
+        !e.isComposing && e.keyCode !== 229 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+    // Handle focused date inputs before document-level editor shortcuts.
+    const submitPickerInput = e => {
+        const picker = currentPopover?.el;
+        if (!picker?.isConnected || !plainEnter(e) || !picker.contains(e.target) ||
+            !e.target?.matches?.("input:not([type=checkbox])")) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) picker.querySelector(".dotpm-dm-primary")?.click();
+    };
+    window.addEventListener("keydown", submitPickerInput, true);
+
     window.__dotpmDateUI_keydown = (e) => {
         // The picker keeps focus in the editor, so handle its keys before the editor does.
         const picker = currentPopover?.el;
-        const confirm = e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+        const confirm = plainEnter(e);
         if (picker?.isConnected && !e.isComposing) {
             if (confirm && picker.contains(e.target) && e.target?.matches?.("select, [data-role=date-help]")) return;
             const navigated = currentPopover.navigate?.(e);
@@ -5271,6 +5307,7 @@ async function installDatePicker({ plugin, app, obsidian }) {
         if (disposed) return;
         disposed = true;
         currentPopover?.close();
+        window.removeEventListener("keydown", submitPickerInput, true);
         document.removeEventListener("selectionchange", onSelectionChange);
         document.removeEventListener("keydown", window.__dotpmDateUI_keydown, true);
         document.removeEventListener("contextmenu", openDateAtPointer, true);
