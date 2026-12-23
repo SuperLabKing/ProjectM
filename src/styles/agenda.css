@@ -508,3 +508,21 @@
     }
   }
 }
+
+.setting-item.pm-delay-setting { flex-wrap: wrap; gap: 8px; }
+.pm-delay-setting .setting-item-control { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; gap: 5px; }
+.pm-delay-setting .pm-delay-chip {
+  display: inline-flex;
+  align-items: center;
+  background: var(--background-secondary);
+  border-radius: 8px;
+  cursor: grab;
+}
+.pm-delay-setting .pm-delay-chip:has([aria-pressed=true]) {
+  background: var(--background-modifier-active-hover);
+  box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+.pm-delay-setting .pm-delay-chip button { background: transparent; color: inherit; box-shadow: none; padding: 0 5px; }
+.pm-delay-setting .pm-delay-chip button:hover { background: var(--background-modifier-hover); }
+.pm-delay-setting .pm-delay-chip svg { width: 12px; height: 12px; }
+.pm-delay-setting input[type=number] { width: 64px; }

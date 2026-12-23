@@ -4,7 +4,7 @@ import type PMPlugin from '#main'
 import { glassProperties, glassValue } from './agendaGlass'
 import { AgendaWindowCapture, type WindowSource, type WindowFrame } from './agendaWindowCapture'
 import { paintWindowFrameScript, WINDOW_REFRACTION_CSS } from './agendaWindowRefraction'
-import { createAgendaNoticeCard, createAgendaStackControls, type AgendaCardDetails } from './agendaNoticeCard'
+import { type DelayAction, type DelayChoice, createAgendaNoticeCard, createAgendaStackControls, type AgendaCardDetails } from './agendaNoticeCard'
 
 type Bounds = { x: number; y: number; width: number; height: number }
 type AcrylicWindow = {
@@ -65,12 +65,14 @@ type Desktop = {
 }
 
 type Reminder = {
+  expandedDelay?: DelayAction
   message: string
   snoozeLabel?: string
   open?: () => void
-  snooze?: () => void
+  snoozeChoices?: DelayChoice[]
+  snooze?: (minutes?: number) => void
   confirm?: () => void
-  postpone?: () => void
+  postpone?: (minutes?: number) => void
   cancel?: () => void
   details?: AgendaCardDetails
   fallback?: () => void
@@ -507,7 +509,7 @@ export class AgendaFloatWindow {
   }
 
   private handleAction(title: string): void {
-    const match = /^pm:(open|snooze|confirm|postpone|cancel|toggle-stack|confirm-all):(\d+):\d+$/.exec(title)
+    const match = /^pm:(choose-snooze|choose-postpone|open|snooze|confirm|postpone|cancel|toggle-stack|confirm-all):(\d+):\d+(?::(\d+))?$/.exec(title)
     if (!match) return
     const id = Number(match[2])
     if (id === 0) {
@@ -517,6 +519,12 @@ export class AgendaFloatWindow {
     }
     const reminder = this.reminders.get(id)
     if (!reminder) return
+    if (match[1] === 'choose-snooze' || match[1] === 'choose-postpone') {
+      const kind = match[1] === 'choose-snooze' ? 'snooze' : 'postpone'
+      reminder.expandedDelay = reminder.expandedDelay === kind ? undefined : kind
+      this.refresh()
+      return
+    }
     if (match[1] === 'open') {
       if (!reminder.open) return
       if (this.owner?.isMinimized()) this.owner.restore()
@@ -524,12 +532,15 @@ export class AgendaFloatWindow {
       reminder.open()
       return
     }
-    if (match[1] === 'snooze') {
-      reminder.snooze?.()
+    if (match[1] === 'snooze' || match[1] === 'postpone') {
+      const minutes = match[3] ? Number(match[3]) : undefined
+      const choices = match[1] === 'snooze' ? reminder.snoozeChoices : reminder.details?.shiftChoices
+      if (minutes !== undefined && !choices?.some(choice => choice.minutes === minutes)) return
+      reminder[match[1]]?.(minutes)
       return
     }
-    if (match[1] === 'postpone' || match[1] === 'cancel') {
-      reminder[match[1]]?.()
+    if (match[1] === 'cancel') {
+      reminder.cancel?.()
       return
     }
     if (reminder.confirm) reminder.confirm()
@@ -756,13 +767,24 @@ export class AgendaFloatWindow {
         bind(card.querySelector('button.pm-agenda-notice-confirm'), 'confirm', item.id, schedule);
         bind(card.querySelector('button.pm-agenda-notice-postpone'), 'postpone', item.id, true);
         bind(card.querySelector('button.pm-agenda-notice-cancel'), 'cancel', item.id, true);
+        for (const arrow of card.querySelectorAll('.pm-delay-arrow'))
+          bind(arrow, 'choose-' + arrow.dataset.delay, item.id, true);
+        for (const option of card.querySelectorAll('.pm-delay-option')) {
+          option.onclick = () => {
+            window.pmActionSequence = (window.pmActionSequence || 0) + 1;
+            document.title = 'pm:' + option.dataset.delay + ':' + item.id + ':' + window.pmActionSequence + ':' + option.dataset.minutes;
+          };
+        }
+        card.onkeydown = e => {
+          if (e.key === 'Escape') card.querySelector('.pm-delay-arrow[aria-expanded=true]')?.click();
+        };
         const prompt = card.querySelector('.pm-agenda-notice-cancel-prompt');
         if (prompt) {
           const footer = prompt.parentElement;
           const back = card.querySelector('.pm-agenda-notice-back');
           const confirmation = back.parentElement;
-          prompt.onclick = () => { footer.hidden = true; confirmation.hidden = false; back.focus(); };
-          back.onclick = () => { confirmation.hidden = true; footer.hidden = false; prompt.focus(); };
+          prompt.onclick = () => { card.querySelector('.pm-delay-options')?.setAttribute('hidden', ''); footer.hidden = true; confirmation.hidden = false; back.focus(); };
+          back.onclick = () => { card.querySelector('.pm-delay-options')?.removeAttribute('hidden'); confirmation.hidden = true; footer.hidden = false; prompt.focus(); };
         }
         cards.append(card);
       }

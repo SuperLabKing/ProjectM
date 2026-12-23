@@ -228,6 +228,75 @@
   background: var(--interactive-accent-hover);
 }
 
-.pm-agenda-notice[data-preview] :is(.pm-agenda-notice-action, .pm-agenda-notice-snooze) {
+.pm-agenda-notice[data-preview] span:is(.pm-agenda-notice-action, .pm-agenda-notice-snooze) {
   cursor: default;
+}
+
+.pm-agenda-notice .pm-delay-group, .pm-agenda-notice .pm-delay-arrow {
+  display: inline-flex;
+  align-items: center;
+}
+.pm-agenda-notice .pm-delay-arrow {
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+  justify-content: center;
+  width: 22px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  -webkit-app-region: no-drag;
+}
+.pm-agenda-notice .pm-delay-arrow:is(:hover, :focus-visible, [aria-expanded=true]) {
+  background: color-mix(in srgb, var(--interactive-accent) 11%, transparent);
+  color: var(--interactive-accent);
+}
+.pm-delay-arrow[aria-expanded=true] svg { transform: rotate(180deg); }
+.pm-delay-options:not([hidden]) {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  min-width: 0;
+  max-height: 192px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text-normal) 4%, transparent);
+}
+.pm-agenda-notice button.pm-delay-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 31px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font-size: var(--font-ui-small, 13px);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pm-delay-option > :first-child { flex: none; }
+.pm-delay-result {
+  white-space: normal;
+  text-align: end;
+  color: color-mix(in srgb, var(--text-normal) 72%, transparent);
+}
+.pm-agenda-notice button.pm-delay-option:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--interactive-accent) 11%, transparent);
+  color: var(--text-accent);
+}
+.pm-delay-option:is(:hover, :focus-visible) .pm-delay-result { color: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  .pm-delay-options:not([hidden]) { animation: pm-delay-reveal 160ms ease-out; }
+  .pm-delay-arrow svg { transition: transform 160ms ease-out; }
+}
+@keyframes pm-delay-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
 }

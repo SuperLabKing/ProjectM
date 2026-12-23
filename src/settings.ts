@@ -19,10 +19,10 @@ import {
 import { saveShortcutLabel } from './utils'
 import {
   isSnoozeDuration,
-  MAX_SNOOZE_MINUTES,
-  snoozeDuration,
-  snoozeDurationLabel,
-  SNOOZE_PRESETS
+  delayOptions,
+  delayDefaults,
+  type DelayKind,
+  snoozeDurationLabel
 } from './components/snoozeDuration'
 import { MAX_INTERVAL_REMINDER_LEAD } from './components/timedReminderSchedule'
 import { renderCustomFieldFields, renderCustomFieldOptions, safeAsync } from '@dotpm/ui'
@@ -432,12 +432,12 @@ export class PMSettingTab extends PluginSettingTab {
                 })
               }
             },
-            {
-              name: t('settings.snoozeMinutes.name'),
-              desc: t('settings.snoozeMinutes.desc'),
-              aliases: ['notifications', 'snooze'],
-              render: (setting: Setting) => this.renderSnoozeSetting(setting)
-            }
+            ...(['snooze', 'postpone', 'extend'] as const).map(kind => ({
+              name: t(`settings.delay.${kind}`),
+              desc: kind === 'snooze' ? t('settings.delay.help') : '',
+              aliases: ['notifications', kind],
+              render: (setting: Setting) => this.renderDelaySetting(setting, kind)
+            }))
           ]
         },
         {
@@ -527,51 +527,73 @@ export class PMSettingTab extends PluginSettingTab {
     }
   }
 
-  private renderSnoozeSetting(setting: Setting): void {
-    const { settings } = this.plugin
-    const minutes = snoozeDuration(settings.snoozeMinutes)
-    const initial = SNOOZE_PRESETS.includes(minutes) ? String(minutes) : 'custom'
-    const save = (value: number): void => {
-      settings.snoozeMinutes = value
-      this.persist()
-    }
-    const input = setting.controlEl.createEl('input', {
-      type: 'number',
-      value: String(minutes),
-      attr: {
-        min: '1',
-        max: String(MAX_SNOOZE_MINUTES),
-        step: '1',
-        'aria-label': t('settings.snoozeMinutes.customLabel')
+  private renderDelaySetting(setting: Setting, kind: DelayKind): void {
+    const settings = this.plugin.settings
+    const root = setting.controlEl
+    setting.settingEl.addClass('pm-delay-setting')
+    const render = () => {
+      root.empty()
+      const { minutes, choices } = delayOptions(settings, kind)
+      const save = (value: number, list: number[]) => {
+        settings[`${kind}Minutes`] = value
+        settings.reminderChoices = { ...settings.reminderChoices, [kind]: list }
+        this.persist()
+        render()
       }
-    })
-    input.hidden = initial !== 'custom'
-    setting.addDropdown((dropdown) => {
-      for (const option of SNOOZE_PRESETS) dropdown.addOption(String(option), snoozeDurationLabel(option))
-      dropdown.addOption('custom', t('settings.snoozeMinutes.custom')).setValue(initial)
-      dropdown.selectEl.setAttribute('aria-label', t('settings.snoozeMinutes.name'))
-      dropdown.onChange((value) => {
-        input.hidden = value !== 'custom'
-        if (value === 'custom') {
-          input.focus()
-          input.select()
-        } else {
-          input.value = value
-          input.setCustomValidity('')
-          save(Number(value))
+      let dragged: number | undefined
+      for (const n of choices) {
+        const chip = root.createSpan('pm-delay-chip')
+        chip.draggable = true
+        chip.ondragstart = e => {
+          dragged = n
+          e.dataTransfer?.setData('text/plain', String(n))
         }
-      })
-      setting.controlEl.appendChild(input)
-    })
-    input.addEventListener('input', () => input.setCustomValidity(''))
-    input.addEventListener('change', () => {
-      if (!isSnoozeDuration(input.valueAsNumber)) {
-        input.setCustomValidity(t('settings.snoozeMinutes.desc'))
-        input.reportValidity()
-        return
+        chip.ondragend = () => { dragged = undefined }
+        chip.ondragover = e => { if (dragged !== undefined) e.preventDefault() }
+        chip.ondrop = e => {
+          if (dragged === undefined || dragged === n) return
+          e.preventDefault()
+          const list = choices.filter(v => v !== dragged)
+          list.splice(choices.indexOf(n), 0, dragged)
+          save(minutes, list)
+        }
+        const label = snoozeDurationLabel(n)
+        const choose = chip.createEl('button', { text: label, attr: {
+          'aria-pressed': String(n === minutes), title: t('settings.delay.default')
+        } })
+        choose.onclick = () => save(n, choices)
+        if (choices.length > 1) {
+          const remove = chip.createEl('button', { attr: { 'aria-label': t('common.remove') + ' ' + label } })
+          setIcon(remove, 'x')
+          remove.onclick = () => {
+            const list = choices.filter(v => v !== n)
+            save(minutes === n ? list[0]! : minutes, list)
+          }
+        }
       }
-      save(input.valueAsNumber)
-    })
+      const input = root.createEl('input', { type: 'number', attr: {
+        min: '1', max: '1440', step: '1', placeholder: '+', 'aria-label': t('settings.delay.add')
+      } })
+      const units = root.createEl('select', { cls: 'dropdown', attr: { 'aria-label': t('settings.delay.add') } })
+      for (const [key, scale] of [['minutes', 1], ['hours', 60], ['days', 1440]] as const)
+        units.createEl('option', { text: t(`settings.delay.${key}`), value: String(scale) })
+      units.onchange = () => { input.max = String(1440 / Number(units.value)) }
+      const add = root.createEl('button', { attr: { 'aria-label': t('settings.delay.add') } })
+      setIcon(add, 'plus')
+      add.onclick = () => {
+        const n = input.valueAsNumber * Number(units.value)
+        if (!input.reportValidity() || !isSnoozeDuration(n)) { input.focus(); return }
+        save(minutes, [...new Set([...choices, n])])
+      }
+      input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add.click() } }
+      const reset = root.createEl('button', { attr: { 'aria-label': t('settings.delay.reset') } })
+      setIcon(reset, 'rotate-ccw')
+      const preview = root.createEl('button', { attr: { 'aria-label': t('settings.agendaNoticeStyle.preview') } })
+      setIcon(preview, 'eye')
+      preview.onclick = () => this.plugin.timedReminders.previewNotice(root.ownerDocument, kind === 'extend')
+      reset.onclick = () => save(delayDefaults[kind].minutes, [...delayDefaults[kind].choices])
+    }
+    render()
   }
 
   private renderReminderStyle(setting: Setting): void {

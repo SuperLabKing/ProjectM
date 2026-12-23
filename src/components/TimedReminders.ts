@@ -4,7 +4,7 @@ import { safeAsync } from '@dotpm/ui'
 import { AgendaNotices } from '#ui/agendaNavigation'
 import type { WindowSource } from '#ui/agendaWindowCapture'
 import type { AgendaItem } from '../views/agendaEntries'
-import { snoozeDuration, snoozeDurationLabel } from './snoozeDuration'
+import { delayOptions, snoozeDuration, snoozeDurationLabel } from './snoozeDuration'
 import { intervalReminderKey, reminderSlots, shouldSendReminder, type ReminderSlot } from './timedReminderSchedule'
 import { applyReminderAction, shiftedReminderPlan, type ReminderAction } from './agendaReminderActions'
 
@@ -93,14 +93,25 @@ export class TimedReminders {
     this.notices.syncStyle()
   }
 
-  previewNotice(doc: Document): void {
+  private previewDetails(ending: boolean) {
+    const day = Temporal.Now.plainDateISO().toString()
+    return this.scheduleActions({
+      key: 'preview', at: 0, phase: ending ? 'end' : 'start', time: ending ? '11:30' : '09:30',
+      item: {
+        reminderId: 'preview', path: '', title: '', source: '', status: '', statusTone: ending ? 'active' : 'todo',
+        start: { day, time: '09:30' }, due: { day, time: '11:30' }
+      }
+    }).details
+  }
+
+  previewNotice(doc: Document, ending = false): void {
     const minutes = snoozeDuration(this.plugin.settings.snoozeMinutes)
-    this.notices.preview(doc, t('agenda.snooze', { duration: snoozeDurationLabel(minutes) }))
+    this.notices.preview(doc, t('agenda.snooze', { duration: snoozeDurationLabel(minutes) }), this.previewDetails(ending))
   }
 
   previewDesktopNotice(): void {
     const minutes = snoozeDuration(this.plugin.settings.snoozeMinutes)
-    this.notices.previewDesktop(t('agenda.snooze', { duration: snoozeDurationLabel(minutes) }))
+    this.notices.previewDesktop(t('agenda.snooze', { duration: snoozeDurationLabel(minutes) }), this.previewDetails(false))
   }
 
   onSnoozeChanged(listener: () => void): () => void {
@@ -117,16 +128,16 @@ export class TimedReminders {
 
   private show(item: ReminderTarget, message: string, snoozeKey = item.reminderId, slot?: TimedItem): void {
     const minutes = snoozeDuration(this.plugin.settings.snoozeMinutes)
-    this.notices.show(item, message, t('agenda.snooze', { duration: snoozeDurationLabel(minutes) }), () => {
-      this.snoozed.set(snoozeKey, Date.now() + minutes * MINUTE_MS)
+    this.notices.show(item, message, t('agenda.snooze', { duration: snoozeDurationLabel(minutes) }), (chosen = minutes) => {
+      this.snoozed.set(snoozeKey, Date.now() + chosen * MINUTE_MS)
       this.saveSnoozed()
       this.snoozeCounts.set(item.reminderId, this.snoozeCount(item.reminderId) + 1)
       this.plugin.app.saveLocalStorage(SNOOZE_COUNT_KEY, Object.fromEntries(this.snoozeCounts))
       for (const listener of this.snoozeListeners) listener()
-    }, slot && this.scheduleActions(slot, minutes))
+    }, slot && this.scheduleActions(slot))
   }
 
-  private scheduleActions(slot: TimedItem, minutes: number) {
+  private scheduleActions(slot: TimedItem) {
     const { phase, item, time } = slot
     const ending = phase === 'end' || (phase === 'point' && item.statusTone === 'active')
     const format = (start?: AgendaItem['start'], due?: AgendaItem['due']) => {
@@ -134,19 +145,26 @@ export class TimedReminders {
         return start.day === due.day ? start.time + '–' + due.time : start.day + ' ' + start.time + ' – ' + due.day + ' ' + due.time
       return start?.time ?? due?.time ?? time
     }
-    const plan = shiftedReminderPlan(item, phase, minutes)
+    const extend = phase === 'end' && item.statusTone === 'active'
+    const { minutes, choices } = delayOptions(this.plugin.settings, extend ? 'extend' : 'postpone')
+    const result = (duration: number) => {
+      const plan = shiftedReminderPlan(item, phase, duration)
+      const day = (plan.start ?? plan.due)?.day
+      const prefix = day && day !== (item.start ?? item.due)?.day && (!plan.due || !plan.start || plan.start.day === plan.due.day) ? day + ' ' : ''
+      return prefix + format(plan.start, plan.due)
+    }
     return {
       key: this.displayKey(slot),
       details: {
         primaryLabel: t(ending ? 'agenda.completeReminder' : 'agenda.confirmReminder'),
         phaseLabel: phase === 'point' ? time : t(phase === 'start' ? 'agenda.beforeStart' : 'agenda.beforeEnd', { time }),
         planLabel: t('agenda.reminderPlan', { time: format(item.start, item.due) }),
-        postponeLabel: t('agenda.postponePlan', {
-          duration: snoozeDurationLabel(minutes), time: format(plan.start, plan.due)
-        })
+        shiftLabel: t(extend ? 'agenda.extendShort' : 'agenda.postponeShort'),
+        shiftChoices: choices.map(n => ({ minutes: n, label: snoozeDurationLabel(n), result: result(n) })),
+        postponeLabel: t(extend ? 'agenda.extendShort' : 'agenda.postponeShort') + ' ' + snoozeDurationLabel(minutes) + ' → ' + result(minutes)
       },
       confirm: () => this.change(slot, ending ? 'done' : 'start', minutes),
-      postpone: () => this.change(slot, 'postpone', minutes),
+      postpone: (chosen = minutes) => this.change(slot, 'postpone', chosen),
       cancel: () => this.change(slot, 'cancel', minutes)
     }
   }

@@ -425,6 +425,9 @@ export interface PMSettings {
   notificationCatchUpMinutes: number | null
   agendaSourceFilter: AgendaSourceFilter
   snoozeMinutes: number
+  postponeMinutes?: number
+  extendMinutes?: number
+  reminderChoices?: Partial<Record<'snooze' | 'postpone' | 'extend', number[]>>
   agendaWindowRefraction: boolean
   agendaNoticeStyle: 'plain' | 'frosted' | 'liquid'
   agendaNoticeEdge: AgendaNoticeEdge

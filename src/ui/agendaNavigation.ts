@@ -1,3 +1,4 @@
+import { delayOptions, snoozeDurationLabel } from '../components/snoozeDuration'
 import { MarkdownView } from 'obsidian'
 import type PMPlugin from '#main'
 import { t } from '@dotpm/core'
@@ -8,7 +9,7 @@ import type { WindowSource } from './agendaWindowCapture'
 import { AgendaFloatWindow, watchAgendaFocus } from './agendaFloatWindow'
 import { glassProperties, glassValue } from './agendaGlass'
 import { AgendaRefraction } from './agendaRefraction'
-import { createAgendaNoticeCard, createAgendaStackControls, type AgendaCardDetails } from './agendaNoticeCard'
+import { createAgendaNoticeCard, createAgendaStackControls, showDelayChoices, type DelayAction, type DelayChoice, type AgendaCardDetails } from './agendaNoticeCard'
 
 type AgendaTarget = Pick<AgendaItem, 'path' | 'line' | 'reminderId'>
 
@@ -51,12 +52,12 @@ export async function openAgendaItem(
 const POSITION_KEY = 'dotpm-agenda-notice-position'
 type NoticePosition = { x: number; y: number }
 type NoticeActions = {
-  open: () => void; snooze: () => void; confirm: () => void
-  postpone?: () => void; cancel?: () => void; details?: AgendaCardDetails
+  open: () => void; snoozeChoices: DelayChoice[]; snooze: (minutes?: number) => void; confirm: () => void
+  postpone?: (minutes?: number) => void; cancel?: () => void; details?: AgendaCardDetails
 }
 type ScheduleActions = {
   key: string; details: AgendaCardDetails
-  confirm: () => Promise<void>; postpone: () => Promise<void>; cancel: () => Promise<void>
+  confirm: () => Promise<void>; postpone: (minutes?: number) => Promise<void>; cancel: () => Promise<void>
 }
 
 export class AgendaNotices {
@@ -140,7 +141,7 @@ export class AgendaNotices {
     this.refractions.delete(card)
   }
 
-  show(item: AgendaTarget, message: string, snoozeLabel: string, onSnooze: () => void, schedule?: ScheduleActions): void {
+  show(item: AgendaTarget, message: string, snoozeLabel: string, onSnooze: (minutes?: number) => void, schedule?: ScheduleActions): void {
     this.stopWatchingFocus ??= watchAgendaFocus((focusedId) => {
       if (
         focusedId !== undefined &&
@@ -165,13 +166,14 @@ export class AgendaNotices {
     const actions: NoticeActions = {
       open: safeAsync(() => openAgendaItem(this.plugin, item)),
       confirm: schedule ? apply(schedule.confirm) : () => this.dismissNotices([id]),
-      postpone: schedule && apply(schedule.postpone),
+      postpone: schedule && ((minutes) => apply(() => schedule.postpone(minutes))()),
       cancel: schedule && apply(schedule.cancel),
       details: schedule?.details,
-      snooze: () => {
+      snoozeChoices: delayOptions(this.plugin.settings, 'snooze').choices.map(minutes => ({ minutes, label: snoozeDurationLabel(minutes) })),
+      snooze: (minutes) => {
         if (!processing && this.pending.has(id)) {
           this.dismissNotices([id])
-          onSnooze()
+          onSnooze(minutes)
         }
       }
     }
@@ -271,7 +273,7 @@ export class AgendaNotices {
   }
 
   private fitExpandedStack(stack: HTMLElement, previousTop: number): void {
-    if (this.expanded && this.position) {
+    if ((this.expanded || stack.querySelector('.pm-delay-options')) && this.position) {
       const viewport = stack.win.innerHeight
       const requested = Math.min(this.position.y, viewport - Math.min(stack.scrollHeight, viewport - 8) - 4)
       stack.style.setProperty('--pm-notice-expanded-y', `${Math.max(4, requested)}px`)
@@ -345,18 +347,27 @@ export class AgendaNotices {
     if (toggleFocused) toggle.focus({ preventScroll: true })
   }
 
-  preview(doc: Document, snoozeLabel: string): void {
-    this.previews.get(doc)?.()
-    this.present(doc, t('agenda.previewMessage'), snoozeLabel)
+  private previewActions(details: AgendaCardDetails, dismiss: () => void): NoticeActions {
+    return {
+      details, open: dismiss, confirm: dismiss, snooze: dismiss, postpone: dismiss, cancel: dismiss,
+      snoozeChoices: delayOptions(this.plugin.settings, 'snooze').choices.map(minutes => ({ minutes, label: snoozeDurationLabel(minutes) }))
+    }
   }
 
-  previewDesktop(snoozeLabel: string): void {
+  preview(doc: Document, snoozeLabel: string, details: AgendaCardDetails): void {
+    this.previews.get(doc)?.()
+    const actions = this.previewActions(details, () => this.previews.get(doc)?.())
+    this.present(doc, t('agenda.previewMessage'), snoozeLabel, actions)
+  }
+
+  previewDesktop(snoozeLabel: string, details: AgendaCardDetails): void {
     this.desktopPreview?.clear()
     const preview = new AgendaFloatWindow(this.plugin, this.plugin.settings.agendaNoticeEdge ?? 'side')
     this.desktopPreview = preview
-    preview.show({
+    const id = preview.show({
       message: t('agenda.previewMessage'),
       snoozeLabel,
+      ...this.previewActions(details, () => preview.remove(id)),
       fallback: () => this.plugin.showNotice(t('agenda.desktopPreviewUnavailable'))
     })
   }
@@ -447,7 +458,8 @@ export class AgendaNotices {
     const { card, header, open, snooze, confirm, postpone, cancel, cancelPrompt, back } = createAgendaNoticeCard(doc, {
       message,
       snoozeLabel,
-      preview: !actions,
+      snoozeChoices: actions?.snoozeChoices,
+      preview: id === undefined,
       details: actions?.details
     })
     if (id !== undefined) card.dataset.noticeId = String(id)
@@ -455,15 +467,35 @@ export class AgendaNotices {
     else host.append(card)
     this.applyCardStyle(card)
     this.attachDrag(header, host)
-    if (actions && open && snooze) {
-      open.addEventListener('click', actions.open)
-      snooze.addEventListener('click', actions.snooze)
-      if (postpone && actions.postpone) postpone.addEventListener('click', actions.postpone)
-      if (cancel && actions.cancel) cancel.addEventListener('click', actions.cancel)
+    if (actions && snooze) {
+      open?.addEventListener('click', actions.open)
+      snooze.addEventListener('click', () => actions.snooze())
+      postpone?.addEventListener('click', () => actions.postpone?.())
+      const expand = (kind?: DelayAction) => {
+        const top = host.getBoundingClientRect().top
+        showDelayChoices(card, kind, kind === 'snooze' ? actions.snoozeChoices : actions.details?.shiftChoices)
+        this.fitExpandedStack(host, top)
+      }
+      for (const arrow of card.querySelectorAll<HTMLButtonElement>('.pm-delay-arrow')) {
+        arrow.onclick = () => expand(arrow.getAttribute('aria-expanded') === 'true' ? undefined :
+          arrow.dataset.delay === 'snooze' ? 'snooze' : 'postpone')
+      }
+      card.addEventListener('click', event => {
+        const option = (event.target as Element).closest<HTMLButtonElement>('.pm-delay-option')
+        if (option) actions[option.dataset.delay === 'snooze' ? 'snooze' : 'postpone']?.(Number(option.dataset.minutes))
+      })
+      card.addEventListener('keydown', event => {
+        const arrow = card.querySelector<HTMLButtonElement>('.pm-delay-arrow[aria-expanded=true]')
+        if (event.key !== 'Escape' || !arrow) return
+        event.stopPropagation()
+        expand()
+        arrow.focus()
+      })
       const confirmation = cancel?.parentElement
       const footer = cancelPrompt?.parentElement
       if (confirmation && footer && cancelPrompt && cancel && back) {
         cancelPrompt.addEventListener('click', () => {
+          expand()
           footer.hidden = true
           confirmation.hidden = false
           back.focus()
@@ -479,7 +511,9 @@ export class AgendaNotices {
       if (!this.dismissals.delete(dismiss)) return
       win.removeEventListener('pagehide', dismiss)
       this.clearRefraction(card)
+      const expanded = card.querySelector('.pm-delay-options')
       card.remove()
+      if (expanded && host.childElementCount) this.fitExpandedStack(host, host.getBoundingClientRect().top)
       if (this.previews.get(doc) === dismiss) this.previews.delete(doc)
       if (!host.childElementCount) {
         host.remove()
@@ -487,7 +521,7 @@ export class AgendaNotices {
       }
     }
     this.dismissals.add(dismiss)
-    if (!actions) this.previews.set(doc, dismiss)
+    if (id === undefined) this.previews.set(doc, dismiss)
     confirm.addEventListener('click', actions?.confirm ?? dismiss)
     win.addEventListener('pagehide', dismiss, { once: true })
     return dismiss

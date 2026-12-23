@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.30] - 2026-12-23
+
+- Configure separate defaults and reorderable shortcuts for snoozing, postponing and extending reminders.
+- Preview the resulting time directly inside Obsidian and desktop reminder cards, including changes that cross midnight.
+
 ## [0.0.29] - 2026-12-21
 
 - Sync checklist progress through the open editor to avoid external merge prompts while editing. Defer updates during composition and date entry.
