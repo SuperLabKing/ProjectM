@@ -1,3 +1,4 @@
+import { experimentSections, insertExperiment } from '../experimentSections'
 import { getFrontMatterInfo, ItemView, MarkdownView, Menu, Notice, Platform, Scope, setIcon, type TFile, WorkspaceLeaf } from 'obsidian'
 import type PMPlugin from '#main'
 import { addTabPageItems, PROJECT_OVERVIEW_ICON, refreshTabTitle } from '#ui/tab'
@@ -496,11 +497,13 @@ export class ProjectView extends ItemView {
       this.currentView = this.projectScope.config.defaultView
     }
     this.loadFilterFromSettings()
-    if (viewMode) this.currentView = viewMode
-    else if (enteringScope) {
+    if (viewMode) {
+      this.currentView = viewMode
+      if (revealTask) this.rememberProjectTimeView(viewMode)
+    } else if (enteringScope) {
       const key = this.projectTimeViewKey()
       const remembered = key ? this.app.loadLocalStorage(key) : null
-      if (remembered === 'gantt' || remembered === 'timeline') this.currentView = remembered
+      if (MODES.includes(remembered)) this.currentView = remembered
     }
     this.zoom = clampZoom(Number(this.app.loadLocalStorage(this.zoomKey())) || 100)
     this.queryBarOpen = countActiveFilters(this.query.filter) > 0
@@ -511,7 +514,7 @@ export class ProjectView extends ItemView {
   }
 
   /** Let Obsidian capture the old scope before loading the next project. */
-  private async navigateProjectTree(scope: ScopeSpec, viewMode = this.currentView, revealTaskId?: string): Promise<void> {
+  private async navigateProjectTree(scope: ScopeSpec, viewMode?: ViewMode, revealTaskId?: string): Promise<void> {
     await this.leaf.setViewState({
       type: PM_PROJECT_VIEW_TYPE,
       state: { scope, anchor: this.anchorPath ?? undefined, viewMode, revealTaskId }
@@ -807,13 +810,13 @@ export class ProjectView extends ItemView {
 
   private projectTimeViewKey(): string | undefined {
     const scope = this.projectScope
+    if (scope?.spec.kind === 'vault') return 'projectmaster-project-time-view:vault'
     if (scope?.spec.kind !== 'project' && scope?.spec.kind !== 'subtree') return
     const id = scope.primary?.id
     return id ? `projectmaster-project-time-view:${id}` : undefined
   }
 
   private rememberProjectTimeView(mode: ViewMode): void {
-    if (mode !== 'gantt' && mode !== 'timeline') return
     const key = this.projectTimeViewKey()
     if (key) this.app.saveLocalStorage(key, mode)
   }
@@ -832,6 +835,7 @@ export class ProjectView extends ItemView {
     this.rememberProjectTimeView(mode)
     this.editingGantt = false
     this.currentView = mode
+    this.app.workspace.requestSaveLayout()
     void this.taskDetails?.close()
     this.renderHeader()
     this.renderCurrentView(true)
@@ -2005,7 +2009,7 @@ export class ProjectView extends ItemView {
     void this.taskDetails?.open(project, opts.task, opts.onSave)
   }
 
-  openNativeTaskDetails(project: Project, task: Task, onSave: (task: Task) => void | Promise<void>): boolean {
+  openNativeTaskDetails(project: Project, task: Task, onSave: (task: Task) => void | Promise<void>, experimentId?: string, afterInsert?: () => void): boolean {
     const { workspace, vault } = this.app
     const file = task.filePath ? vault.getFileByPath(task.filePath) : null
     if (!file) return false
@@ -2027,7 +2031,7 @@ export class ProjectView extends ItemView {
       if ((!reuse || owned.file !== file) && !(await this.unmountNativeTaskProperties())) return
       if (request !== this.nativeTaskRequest) return
       const target = reuse ? owned.leaf : workspace.createLeafBySplit(this.leaf, 'vertical')
-      if (!reuse || owned.file !== file) {
+      if (!reuse || owned.file !== file || ((afterInsert || experimentId) && current?.state?.mode !== 'source')) {
         await this.plugin.openAsMarkdown(file.path, target, { active: false, state: { mode: 'source' } })
         this.nativeTaskSplit = { leaf: target, file, taskId: task.id }
       }
@@ -2038,11 +2042,33 @@ export class ProjectView extends ItemView {
         this.mountNativeTaskProperties(target.view, file, project, task, onSave)
       }
       workspace.setActiveLeaf(target, { focus: true })
+      if (afterInsert) {
+        if (!(target.view instanceof MarkdownView) || target.view.file !== file || target.view.getMode() !== 'source' ||
+          !this.app.metadataCache.getFileCache(file)?.frontmatter?.['pm-task']) {
+          new Notice(t('workHistory.invalidExperiment'))
+          return
+        }
+        insertExperiment(target.view.editor, t('workHistory.newExperiment'))
+        await target.view.save()
+        afterInsert()
+      } else if (experimentId && target.view instanceof MarkdownView) {
+        this.jumpToExperiment(target.view, experimentId)
+      }
     }).catch((error: unknown) => {
       console.error('[PM] Could not open native task editor', error)
       new Notice(t('common.somethingWentWrong'))
     })
     return true
+  }
+
+  private jumpToExperiment(view: MarkdownView, id: string): void {
+    const editor = view.editor
+    const matches = experimentSections(editor.getValue()).filter(section => section.id === id)
+    if (matches.length !== 1) { new Notice(t('workHistory.invalidExperiment')); return }
+    const pos = { line: matches[0].line, ch: 3 }
+    editor.setCursor(pos)
+    editor.scrollIntoView({ from: pos, to: pos }, true)
+    editor.focus()
   }
 
   private mountNativeTaskProperties(
@@ -2056,6 +2082,18 @@ export class ProjectView extends ItemView {
       surface: 'panel',
       scope: this.keyScope,
       nativeBody: {
+        addExperiment: async () => {
+          if (!sameFile() || view.getMode() !== 'source' || !this.app.metadataCache.getFileCache(file)?.frontmatter?.['pm-task']) {
+            new Notice(t('workHistory.invalidExperiment'))
+            return
+          }
+          insertExperiment(view.editor, t('workHistory.newExperiment'))
+          await view.save()
+        },
+        jump: id => { if (sameFile()) this.jumpToExperiment(view, id) },
+        syncPurposes: sections => {
+          if (sameFile() && this.subview instanceof TableView) this.subview.syncPurposes(task.id, sections)
+        },
         save: async () => { if (sameFile()) await view.save() },
         read: () => {
           if (!sameFile()) return ''

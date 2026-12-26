@@ -1,3 +1,4 @@
+import type { ExperimentSection } from '../../experimentSections'
 import type { WorkHistoryStatus } from '@dotpm/core'
 import type { AgendaDate } from '../agendaEntries'
 import type { TimelineChecklistEntry } from './timelineDates'
@@ -9,7 +10,7 @@ export const workHistoryKinds = {
   cancellation: { label: 'projectTimeline.cancelled', icon: 'x' }
 } as const satisfies Record<WorkHistoryStatus, { label: string; icon: string }>
 
-export type HistoryLevel = 'project' | 'subproject' | 'task' | 'subtask' | 'parent-checklist'
+export type HistoryLevel = 'project' | 'subproject' | 'task' | 'subtask' | 'experiment' | 'parent-checklist'
 
 export interface HistorySource {
   title: string
@@ -33,6 +34,7 @@ export interface HistoryEvent {
   target?: ChecklistTarget
   details?: { markdown: string; sourcePath: string; sourceLines?: readonly number[] }
   title: string
+  experiment?: ExperimentSection
   checklistText: string
   source: readonly HistorySource[]
 }
@@ -41,7 +43,8 @@ export function checklistHistoryEvents(
   checklist: readonly TimelineChecklistEntry[],
   source: readonly HistorySource[],
   note?: Pick<ChecklistTarget, 'path' | 'taskId'>,
-  sourcePath = note?.path ?? ''
+  sourcePath = note?.path ?? '',
+  sections: ExperimentSection[] = []
 ): HistoryEvent[] {
   const records: HistoryEvent[] = []
   for (const check of checklist) {
@@ -52,10 +55,11 @@ export function checklistHistoryEvents(
     if (!date || !kind) continue
     const target = note ? { ...note, line: check.line, text: check.text } : undefined
     const details = check.details ? { markdown: check.details, sourcePath, sourceLines: target && check.detailLines } : undefined
-    const path: readonly HistorySource[] = check.parentTitle
-      ? [...source, { title: check.parentTitle, level: 'parent-checklist' }]
-      : source
-    records.push({ ...date, kind, firstStart: ongoing ? undefined : start, title: check.title, checklistText: check.text, source: path, target, details })
+    const experiment = sections.find(s => check.line > s.line && check.line < s.end)
+    const path: HistorySource[] = [...source]
+    if (experiment) path.push({ title: experiment.title, level: 'experiment' })
+    if (check.parentTitle) path.push({ title: check.parentTitle, level: 'parent-checklist' })
+    records.push({ ...date, experiment, kind, firstStart: ongoing ? undefined : start, title: check.title, checklistText: check.text, source: path, target, details })
   }
   return records
 }

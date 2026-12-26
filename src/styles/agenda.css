@@ -210,6 +210,15 @@
   white-space: nowrap;
 }
 
+.pm-agenda-range-label {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .pm-agenda-empty {
   margin: 4px;
 }
@@ -245,7 +254,7 @@
 
 .pm-agenda-week-table {
   width: 100%;
-  min-width: 440px;
+  min-width: 760px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -419,6 +428,12 @@
   grid-row: 1;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.pm-agenda-multiday .pm-agenda-dates {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
 }
 
 .pm-agenda-now {

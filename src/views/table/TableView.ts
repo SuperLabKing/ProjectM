@@ -17,6 +17,8 @@ import type { SubView } from '../SubView'
 import { collapsedTaskIds } from '../collapse'
 import { renderTable, refreshTableBody, handleTableKeyDown, ROW_HEIGHT_ESTIMATE } from './TableRenderer'
 import type { TableState } from './TableRenderer'
+import { syncExperimentPurposes } from './ExperimentRows'
+import type { ExperimentSection } from '../../experimentSections'
 import { updateSelectAllCheckbox, updateSelectedRow } from './TableRow'
 import { renderBulkActionBar } from './BulkActionBar'
 import type { BulkAction } from './BulkActionBar'
@@ -171,6 +173,10 @@ export class TableView implements SubView {
   refresh(): void {
     this.doRefreshTable()
     this.updateBulkBar()
+  }
+
+  syncPurposes(taskId: string, sections: ExperimentSection[]): void {
+    syncExperimentPurposes(this.state, taskId, sections)
   }
 
   clearTaskHighlight(): void {

@@ -12,6 +12,9 @@ import {
   setIcon,
   setTooltip
 } from 'obsidian'
+import { experimentSections, type ExperimentSection } from '../experimentSections'
+import { timelineChecklist } from '../views/gantt/timelineDates'
+import { checklistHistoryEvents, workHistoryKinds } from '../views/gantt/workHistory'
 import type PMPlugin from '#main'
 import {
   type Project,
@@ -41,7 +44,7 @@ export interface TaskEditorHost {
   close: () => void
   renderHeaderActions?: (header: HTMLElement) => void
   /** Native MarkdownView owns the body when this host is present. */
-  nativeBody?: { save: () => Promise<void>; read: () => string }
+  nativeBody?: { addExperiment: () => Promise<void>; jump: (id: string) => void; save: () => Promise<void>; read: () => string; syncPurposes: (sections: ExperimentSection[]) => void }
   /** Keymap scope the save shortcut is registered on. */
   scope: Scope
 }
@@ -63,6 +66,7 @@ export class TaskEditor {
   private descriptionPreview: Component | null = null
   private persistPromise: Promise<void> | null = null
   private noteSuggest: NoteLinkSuggest | null = null
+  private disposeExperiments?: () => void
   private descResizeObserver: ResizeObserver | null = null
   private morePropertiesOpen = false
   private shownExtras = new Set<string>()
@@ -188,6 +192,7 @@ export class TaskEditor {
   }
 
   handleClose(): void {
+    this.disposeExperiments?.()
     window.clearTimeout(this.autoSaveTimer)
     window.clearTimeout(this.workTimeTimer)
     for (const event of ['input', 'change', 'click', 'compositionend']) {
@@ -555,7 +560,7 @@ export class TaskEditor {
     refreshWorkTime()
 
     const summarySection = body.createEl(compact ? 'div' : 'label', { cls: 'pm-te-summary' })
-    const summaryLabel = summarySection.createSpan({ text: t('common.description'), cls: 'pm-modal-section-title' })
+    summarySection.createSpan({ text: t('common.description'), cls: 'pm-modal-section-title' })
     const summaryInput = summarySection.createEl('textarea', {
       cls: 'pm-te-summary-input',
       attr: { rows: compact ? '1' : '2', 'aria-label': t('common.description') }
@@ -574,7 +579,6 @@ export class TaskEditor {
       setIcon(addSummary.createSpan(), 'plus')
       addSummary.createSpan({ text: t('taskEditor.addDescription') })
       const showSummary = (visible: boolean) => {
-        summaryLabel.hidden = !visible
         summaryInput.hidden = !visible
         addSummary.hidden = visible
       }
@@ -588,13 +592,95 @@ export class TaskEditor {
       })
     }
 
-    if (this.host.nativeBody) return
+    this.disposeExperiments?.()
+    const nav = body.createEl('details', { cls: 'pm-experiment-nav' })
+    if (this.host.nativeBody) body.after(nav)
+    const summary = nav.createEl('summary')
+    setIcon(summary.createSpan('pm-exp-nav-chevron'), 'chevron-right')
+    const navTitle = summary.createSpan('pm-exp-nav-title')
+    const totals = summary.createSpan('pm-exp-nav-stats')
+    const rows = nav.createDiv()
+    const native = this.host.nativeBody
+    if (native) {
+      const add = summary.createEl('button', { cls: 'pm-exp-add', attr: { type: 'button' } })
+      setIcon(add.createSpan(), 'plus')
+      add.createSpan({ text: t('workHistory.addExperiment') })
+      add.onclick = async event => {
+        event.preventDefault()
+        event.stopPropagation()
+        nav.open = false
+        add.disabled = true
+        try {
+          await native.addExperiment()
+          if (nav.isConnected) refresh()
+        } catch (error) {
+          console.error('[PM] Add experiment', error)
+          new Notice(t('common.somethingWentWrong'))
+        } finally {
+          add.disabled = false
+        }
+      }
+    }
+    const refresh = () => {
+      const sections = experimentSections(native?.read() ?? this.task.description)
+      native?.syncPurposes(sections)
+      nav.hidden = !native && !sections.length
+      nav.toggleClass('is-empty', !sections.length)
+      rows.empty()
+      if (!sections.length) {
+        nav.open = false
+        navTitle.setText(t('workHistory.experiment') + ' 0')
+        totals.empty()
+        return
+      }
+      const all = sections.map(section => checklistHistoryEvents(timelineChecklist(section.markdown), []))
+      const stats = (records: typeof all[number]) => {
+        const counts = new Map<keyof typeof workHistoryKinds, number>()
+        for (const record of records) counts.set(record.kind, (counts.get(record.kind) ?? 0) + 1)
+        return [t('workHistory.recordTotal', { count: records.length }), ...Array.from(counts, ([kind, count]) => t(workHistoryKinds[kind].label) + ' ' + count)].join(' · ')
+      }
+      navTitle.setText(t('workHistory.experiment') + ' ' + sections.length)
+      totals.setText(stats(all.flat()))
+      sections.forEach(({ title, id, purpose }, i) => {
+        const button = rows.createEl('button', { attr: { type: 'button' } })
+        if (purpose) setTooltip(button, purpose)
+        button.createSpan({ text: title })
+        button.createSpan({ text: stats(all[i]) })
+        button.onclick = () => {
+          nav.open = false
+          if (native) return native.jump(id)
+          descArea.dispatchEvent(new Event('pm-flush-description'))
+          const matches = experimentSections(descArea.value).filter(section => section.id === id)
+          if (matches.length !== 1) { new Notice(t('workHistory.invalidExperiment')); return }
+          const line = matches[0].line
+          if (!descArea.dispatchEvent(new CustomEvent('pm-jump-experiment', { cancelable: true, detail: line }))) return
+          const offset = descArea.value.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0) + 3
+          showEdit(offset)
+        }
+      })
+    }
+    let timer: number | undefined
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(refresh, 350)
+    }
+    const listener = native && this.app.workspace.on('editor-change', (_, info) => {
+      if (info.file?.path === this.task.filePath) schedule()
+    })
+    this.disposeExperiments = () => {
+      window.clearTimeout(timer)
+      if (listener) this.app.workspace.offref(listener)
+    }
+    refresh()
+    if (native) return
 
     const descSection = body.createDiv('pm-modal-section pm-modal-desc-section')
     descSection.createEl('h4', { text: t('taskEditor.details'), cls: 'pm-modal-section-title' })
 
     const descPreview = descSection.createDiv('pm-modal-desc-preview')
     const descArea = descSection.createEl('textarea', { cls: 'pm-modal-description' })
+    descArea.addEventListener('input', schedule)
+    descArea.addEventListener('pm-description-synced', schedule)
     descArea.placeholder = t('taskEditor.detailsPlaceholder')
     descArea.value = this.task.description
     if (compact) {

@@ -783,6 +783,8 @@ button.dotpm-dm-clear[hidden] { display:none; }
   -webkit-text-fill-color:currentColor;
 }
 
+.markdown-rendered p.pm-generated-project-link { display: none; }
+.pm-time.pm-time-leading { margin-inline: 0 .45em; }
 .dotpm-time-compact { cursor:default; --no-tooltip:true; }
 .dotpm-time-compact[data-year-marker]::after {
   content:attr(data-year-marker);

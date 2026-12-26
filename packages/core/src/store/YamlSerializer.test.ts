@@ -36,6 +36,14 @@ function fixtureTask(): Task {
   })
 }
 
+it('keeps project membership in properties without generating a body link', () => {
+  const task = fixtureTask()
+  const note = serializeTask(task, fixtureProject(), null, [], refs)
+  const parsed = parseFrontmatter(note)
+  expect(parsed).toMatchObject({kind: 'frontmatter', frontmatter: {projectId: '[[Test|Test]]'}, body: task.description})
+  expect(note).not.toContain('Project: [[')
+})
+
 function fixtureProject(): Project {
   const project = makeProject('Test', 'Projects/Test/Test.md')
   project.id = 'project-1'

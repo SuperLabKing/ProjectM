@@ -28,6 +28,7 @@ import {
 import { updateSelectCheckboxes, getVisibleTaskIds, refreshTableBody } from './TableRenderer'
 import type { TableContext, TableState, TableTreeRow } from './TableRenderer'
 import { openTaskModal } from '#ui/ModalFactory'
+import { addExperiment } from './ExperimentRows'
 import { buildTaskContextMenu } from '#ui/TaskContextMenu'
 import { collapsedTaskIds, toggleCollapsed } from '../collapse'
 import { linkedRefs } from '../linkedRefs'
@@ -109,13 +110,20 @@ export function renderTaskRow(
 
   renderTaskCells(row, flat, project, ctx, ctx.columns)
 
-  new ActionsCell(row, {
-    onClick: (e) => {
-      const menu = new Menu()
-      buildTaskContextMenu(menu, task, { plugin: ctx.plugin, project, onRefresh: ctx.onRefresh })
-      menu.showAtMouseEvent(e)
-    }
+  const showMenu = (e: MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const menu = new Menu()
+    buildTaskContextMenu(menu, task, {
+      plugin: ctx.plugin, project, onRefresh: ctx.onRefresh,
+      onAddExperiment: task.filePath ? () => addExperiment(ctx, task, project) : undefined
+    })
+    menu.showAtMouseEvent(e)
+  }
+  row.addEventListener('contextmenu', e => {
+    if (!e.defaultPrevented && !(e.target as Element).closest('input, textarea, [contenteditable=true]')) showMenu(e)
   })
+  new ActionsCell(row, { onClick: showMenu })
   ctx.state.rowDrag?.attach(row, task.id)
   return row
 }

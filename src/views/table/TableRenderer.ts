@@ -1,3 +1,4 @@
+import { attachExperimentToggle, expandedExperiments, renderExperimentRow, type ExperimentRow } from './ExperimentRows'
 import type PMPlugin from '#main'
 import {
   type TaskQuery,
@@ -432,12 +433,18 @@ function renderWindowRows(ctx: TableContext): void {
   const tbody = state.tableBody
   if (!tbody) return
 
-  const rows = groupRows(state.visibleRows, ctx)
+  const grouped = groupRows(state.visibleRows, ctx)
+  const rows: (typeof grouped[number] | ExperimentRow)[] = []
+  for (const row of grouped) {
+    rows.push(row)
+    if ('task' in row) rows.push(...expandedExperiments(ctx, row.task))
+  }
   const rowNumbers: number[] = []
   let number = 0
   state.displayTaskIds = []
   state.displayRowIndices.clear()
   rows.forEach((row, index) => {
+    if ('section' in row) return
     if (!('task' in row)) {
       number = 0
       return
@@ -480,6 +487,10 @@ function renderWindowRows(ctx: TableContext): void {
   if (start > 0) spacerRow(tbody, colCount, start * state.rowHeight)
   for (let i = start; i < end; i++) {
     const row = rows[i]
+    if ('section' in row) {
+      renderExperimentRow(tbody, ctx, row)
+      continue
+    }
     if (!('task' in row)) {
       renderGroupRow(tbody, row, ctx, colCount)
       continue
@@ -492,6 +503,7 @@ function renderWindowRows(ctx: TableContext): void {
     cell.className = 'pm-table-cell-number'
     cell.textContent = String(rowNumbers[i])
     if (linked) tbody.append(element)
+    else attachExperimentToggle(ctx, element, row.task)
   }
   if (end < rows.length) spacerRow(tbody, colCount, (rows.length - end) * state.rowHeight)
 

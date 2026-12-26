@@ -8,6 +8,7 @@ export interface TaskMenuContext {
   plugin: PMPlugin
   project: Project
   onRefresh: () => Promise<void>
+  onAddExperiment?: () => void
 }
 
 export function buildTaskContextMenu(menu: Menu, task: Task, ctx: TaskMenuContext): Menu {
@@ -24,6 +25,9 @@ export function buildTaskContextMenu(menu: Menu, task: Task, ctx: TaskMenuContex
         })
       })
   )
+  if (ctx.onAddExperiment) {
+    menu.addItem(item => item.setTitle(t('workHistory.addExperiment')).setIcon('flask-conical').onClick(ctx.onAddExperiment!))
+  }
   menu.addItem((item) =>
     item
       .setTitle(t('taskMenu.addSubtask'))

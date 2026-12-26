@@ -5,6 +5,7 @@
  */
 const { Setting, MarkdownRenderer, Menu, Modal, Notice, Scope, FuzzySuggestModal, setIcon, getFrontMatterInfo, parseYaml } = require("obsidian");
 
+const { experimentNumberChanges } = require("../experimentSections");
 const SECTION_SEL = ".pm-modal-desc-section";
 const TEXTAREA_SEL = "textarea.pm-modal-description";
 const PREVIEW_SEL = ".pm-modal-desc-preview";
@@ -125,8 +126,15 @@ function hideCompactTimeCard(badge, immediate = false) {
   }
 }
 
+function timeBadgePosition(view, badge) {
+  const position = view.posAtDOM(badge, 0);
+  if (!badge.hasAttribute("data-pm-time-offset")) return position;
+  const line = view.state.doc.lineAt(position);
+  return Math.min(line.to, line.from + Number(badge.dataset.pmTimeOffset));
+}
+
 class CompactTaskTimeWidget extends WidgetType {
-  constructor(match, overdueDays, secondary) {
+  constructor(match, overdueDays, secondary, sourceOffset) {
     super();
     const [, label, date, start, elapsed] = match;
     const days = [...date.matchAll(/(\d{4})-(\d{2})-(\d{2})/g)];
@@ -138,6 +146,7 @@ class CompactTaskTimeWidget extends WidgetType {
     else if (firstYear > currentYear) this.yearMarker = "↷";
     this.kind = TIME_KIND[label];
     this.secondary = secondary;
+    this.sourceOffset = sourceOffset;
     this.deadlineOnly = label === "计划" && date.startsWith("~");
     this.label = this.deadlineOnly ? "截止" : label;
     this.shortDates = days.map(([, , month, day]) => Number(month) + "/" + Number(day));
@@ -156,7 +165,7 @@ class CompactTaskTimeWidget extends WidgetType {
 
   eq(other) {
     return this.kind === other.kind && this.label === other.label && this.dateOffset === other.dateOffset &&
-      this.yearMarker === other.yearMarker && this.secondary === other.secondary &&
+      this.yearMarker === other.yearMarker && this.secondary === other.secondary && this.sourceOffset === other.sourceOffset &&
       this.details.join("\n") === other.details.join("\n");
   }
 
@@ -164,6 +173,10 @@ class CompactTaskTimeWidget extends WidgetType {
     const doc = view.dom.ownerDocument;
     const badge = doc.createElement("span");
     badge.className = "pm-time pm-time--markdown pm-time--" + this.kind + " dotpm-time-compact";
+    if (this.sourceOffset !== undefined) {
+      badge.dataset.pmTimeOffset = String(this.sourceOffset);
+      badge.classList.add("pm-time-leading");
+    }
     if (this.secondary) badge.classList.add("pm-task-time-secondary");
     if (this.yearMarker) badge.dataset.yearMarker = this.yearMarker;
     badge.textContent = this.label + " " + this.shortDates.join("~");
@@ -206,7 +219,7 @@ class CompactTaskTimeWidget extends WidgetType {
     });
     badge.addEventListener("mouseleave", () => hideCompactTimeCard(badge));
     badge.addEventListener("click", () => {
-      const anchor = view.posAtDOM(badge, 0) + this.dateOffset + 1;
+      const anchor = timeBadgePosition(view, badge) + this.dateOffset + 1;
       hideCompactTimeCard(badge, true);
       view.dispatch({ selection: { anchor }, userEvent: "select.pointer" });
       view.focus();
@@ -223,6 +236,23 @@ function usesCompactTime(view) {
   return !!view.dom.closest(".dotpm-live-native, .markdown-source-view.is-live-preview");
 }
 
+// Match only the project link emitted by YamlSerializer, never an inline reference.
+function isTaskProjectFooter(source, index) {
+  const info = getFrontMatterInfo(source);
+  if (!info.exists) return false;
+  const lines = source.split(/\r?\n/);
+  const match = /^Project: (\[\[[^\r\n]+\]\])\s*$/.exec(lines[index] ?? "");
+  if (!match || lines[index - 1]?.trim()) return false;
+  const tail = lines.slice(index + 1).join("\n").trim();
+  if (tail && !/^## Subtasks(?:\n- \[[ xX]\] \[\[.+\]\])+$/.test(tail)) return false;
+  try {
+    const fields = parseYaml(info.frontmatter);
+    return fields?.["pm-task"] === true && fields.projectId === match[1] && !fields.parentId;
+  } catch {
+    return false;
+  }
+}
+
 function timeDecorationRanges(view, { showRunningTime, runningTimeRefreshSeconds }, tasks, compact, changedLines) {
   const { progress } = tasks;
   const ranges = [];
@@ -237,6 +267,16 @@ function timeDecorationRanges(view, { showRunningTime, runningTimeRefreshSeconds
       pos = line.to + 1;
       if (seen.has(line.number) || (changedLines && !changedLines.has(line.number))) continue;
       seen.add(line.number);
+      if (compact && line.text.startsWith("Project: [[") &&
+          isTaskProjectFooter(view.state.doc.toString(), line.number - 1)) {
+        ranges.push(Decoration.replace({}).range(line.from, line.to));
+        continue;
+      }
+      if (compact && line.number > 1 && /^\s*<!--\s*pm:experiment\s+[\w-]+\s*-->\s*$/.test(line.text) &&
+          /^ {0,3}##[ \t]+\S/.test(view.state.doc.line(line.number - 1).text)) {
+        ranges.push(Decoration.replace({}).range(line.from, line.to));
+        continue;
+      }
       const tabs = embedded && /^(\t+)[-*+][ \t]+/.exec(line.text)?.[1];
       if (tabs) {
         ranges.push(Decoration.line({
@@ -254,6 +294,8 @@ function timeDecorationRanges(view, { showRunningTime, runningTimeRefreshSeconds
       const matches = [...line.text.matchAll(TIME_MARKER)];
       const status = matches.findLast(match => match[1] !== "计划");
       const isTask = TASK_LINE.test(line.text);
+      const prefix = compact && matches.length && /^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]\][ \t]+/.exec(line.text);
+      let badgeOrder = -100;
       const legacyStatus = isTask && matches.length > 0 && !status &&
         line.text.search(InlineTaskState.STATE_SPAN) !== -1;
       const preferred = status ?? (legacyStatus ? null : matches.at(-1));
@@ -285,9 +327,15 @@ function timeDecorationRanges(view, { showRunningTime, runningTimeRefreshSeconds
         const editing = view.state.selection.ranges.some(range => range.from < end && range.to > start);
         if (compact && !editing) {
           const overdue = showOverdue && match[1] === "计划" ? plannedOverdueDays(match[2], today) : 0;
-          ranges.push(Decoration.replace({
-            widget: new CompactTaskTimeWidget(match, overdue, isTask && match !== preferred),
-          }).range(start, end));
+          if (prefix && match.index >= prefix[0].length) {
+            const widget = new CompactTaskTimeWidget(match, overdue, isTask && match !== preferred, start - line.from);
+            ranges.push(Decoration.widget({ widget, side: badgeOrder++ }).range(line.from + prefix[0].length));
+            ranges.push(Decoration.replace({}).range(start, end));
+          } else {
+            ranges.push(Decoration.replace({
+              widget: new CompactTaskTimeWidget(match, overdue, isTask && match !== preferred),
+            }).range(start, end));
+          }
           continue;
         }
         ranges.push(Decoration.mark({ class: "pm-time pm-time--markdown pm-time--" + TIME_KIND[match[1]] })
@@ -838,6 +886,22 @@ function isUnindentedParagraph(line) {
   // splitting two such lines leaves the stack in the same state.
   return /^\S/.test(line.text) && !taskLineStructure(line.text);
 }
+
+const numberExperimentHeadings = EditorState.transactionFilter.of(transaction => {
+  if (!transaction.docChanged || !["input", "insert", "delete", "move"].some(type => transaction.isUserEvent(type))) return transaction;
+  const previous = transaction.startState.doc, doc = transaction.newDoc;
+  let headingsChanged = false;
+  transaction.changes.iterChangedRanges((a, b, from, to) => {
+    const oldLine = previous.lineAt(a), newLine = doc.lineAt(from);
+    if (b > oldLine.to || to > newLine.to || [oldLine, newLine].some(line => /^ {0,3}(?:#{1,3}\s|\*\*|<!--\s*pm:experiment)/.test(line.text))) headingsChanged = true;
+  });
+  if (!headingsChanged) return transaction;
+  const changes = experimentNumberChanges(doc.toString()).map(change => {
+    const start = doc.line(change.from.line + 1).from;
+    return { from: start + change.from.ch, to: start + change.to.ch, insert: change.text };
+  });
+  return changes.length ? [transaction, { changes, sequential: true }] : transaction;
+});
 
 const reconcileEditedTasks = EditorState.transactionFilter.of(transaction => {
   const userEdit = ["input", "insert", "delete", "move"].some(event => transaction.isUserEvent(event));
@@ -1781,9 +1845,16 @@ class EditingEnhancements {
     });
 
     this.inlineTimeViews = new Set();
-    this.registerEditorExtension([createInlineTimeExtension(this), reconcileEditedTasks, skipHiddenTaskClock, deletePastHiddenTaskClock, taskSelectionClipboard]);
+    this.registerEditorExtension([createInlineTimeExtension(this), numberExperimentHeadings, reconcileEditedTasks, skipHiddenTaskClock, deletePastHiddenTaskClock, taskSelectionClipboard]);
     this.scheduleCalendarRefresh();
-    this.registerMarkdownPostProcessor(root => {
+    this.registerMarkdownPostProcessor((root, ctx) => {
+      const paragraph = root.querySelector(":scope > p");
+      if (paragraph?.textContent.startsWith("Project: ") && paragraph.querySelector("a.internal-link")) {
+        const section = ctx.getSectionInfo(root);
+        if (section && isTaskProjectFooter(section.text, section.lineStart)) {
+          paragraph.addClass("pm-generated-project-link");
+        }
+      }
       const doc = root.ownerDocument;
       const walker = doc.createTreeWalker(root, doc.defaultView.NodeFilter.SHOW_TEXT);
       const candidates = [];
@@ -1820,7 +1891,13 @@ class EditingEnhancements {
         badges.push(badge);
         rows.set(row, badges);
       }
-      for (const badges of rows.values()) {
+      for (const [row, badges] of rows) {
+        const checkbox = row.querySelector('input[type="checkbox"]');
+        if (checkbox && checkbox.closest("li") === row) {
+          const leading = badges.filter(badge => badge.closest("p,li") === checkbox.closest("p,li"));
+          for (const badge of leading) badge.classList.add("pm-time-leading");
+          checkbox.after(...leading);
+        }
         const preferred = badges.findLast(badge => !badge.classList.contains("pm-time--plan")) ?? badges.at(-1);
         for (const badge of badges) badge.classList.toggle("pm-task-time-secondary", badge !== preferred);
       }
@@ -2837,6 +2914,19 @@ class EmbeddedEditorBinding {
       if (!this.syncing) this.pushToView(this.ta.value);
     };
     this.ta.addEventListener("input", this.onTaInput);
+    this.onExperimentJump = event => {
+      const doc = this.view.state.doc;
+      if (event.detail < 0 || event.detail >= doc.lines) return;
+      event.preventDefault();
+      const anchor = doc.line(event.detail + 1).from + 3;
+      this.view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "start", yMargin: 12 }) });
+      this.view.requestMeasure({
+        read: view => view.domAtPos(anchor).node.parentElement?.closest(".cm-line"),
+        write: line => line?.scrollIntoView({ block: "start", inline: "nearest" })
+      });
+      this.view.focus();
+    };
+    this.ta.addEventListener("pm-jump-experiment", this.onExperimentJump);
     if (this.inTaskPanel) {
       this.onHostFlush = () => this.flush();
       this.onCompositionEnd = () => this.markPanelEdit();
@@ -3280,6 +3370,7 @@ class EmbeddedEditorBinding {
       if (fill) fill.style.width = width;
     }
     this.releaseActiveEditor();
+    this.ta.removeEventListener("pm-jump-experiment", this.onExperimentJump);
     this.ta.removeEventListener("input", this.onTaInput);
     if (this.inTaskPanel) {
       this.ta.removeEventListener("pm-flush-description", this.onHostFlush);
@@ -5270,7 +5361,7 @@ async function installDatePicker({ plugin, app, obsidian }) {
         if (!editor) return;
 
         const compact = badge.classList.contains("dotpm-time-compact");
-        const position = compact ? view.posAtDOM(badge, 0) :
+        const position = compact ? timeBadgePosition(view, badge) :
             view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.posAtDOM(badge, 0);
         const line = view.state.doc.lineAt(position);
         const offset = position - line.from;

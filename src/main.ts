@@ -1,3 +1,4 @@
+import { experimentNumberChanges, insertExperiment } from './experimentSections'
 import { MarkdownView, Notice, Platform, Plugin, WorkspaceLeaf, type OpenViewState, type ViewState } from 'obsidian'
 import {
   DEFAULT_PALETTE_COLOR,
@@ -10,6 +11,8 @@ import {
   hydrateFilter,
   hydrateSort,
   legacyBoardFields,
+  legacyProjectFooter,
+  parseFrontmatter,
   type AgendaSourceFilter,
   type PMSettings,
   type Project,
@@ -170,6 +173,49 @@ export default class PMPlugin extends Plugin {
       t('agenda.title'),
       safeAsync(() => this.router.openAgenda())
     )
+    this.addCommand({
+      id: 'migrate-project-footer',
+      name: t('workHistory.migrateProjectFooter'),
+      editorCheckCallback: (checking, editor, view) => {
+        if (!view.file || !this.app.metadataCache.getFileCache(view.file)?.frontmatter?.['pm-task']) return false
+        if (checking) return true
+        const source = editor.getValue()
+        const parsed = parseFrontmatter(source)
+        if (parsed.kind !== 'frontmatter' || parsed.frontmatter['pm-task'] !== true || parsed.frontmatter.parentId) return false
+        const ref = parsed.frontmatter.projectId
+        const line = legacyProjectFooter(source, ref)
+        const link = this.app.metadataCache.getFileCache(view.file)?.frontmatterLinks?.find(l => l.key === 'projectId' && l.original === ref)
+        if (line === undefined || !link || !this.app.metadataCache.getFirstLinkpathDest(link.link, view.file.path)) {
+          new Notice(t('workHistory.noProjectFooter'))
+          return true
+        }
+        const from = line > 0 && !editor.getLine(line - 1) ? line - 1 : line
+        editor.replaceRange('', { line: from, ch: 0 }, { line, ch: editor.getLine(line).length })
+        return true
+      }
+    })
+    this.addCommand({
+      id: 'number-experiments',
+      name: t('workHistory.numberExperiments'),
+      editorCheckCallback: (checking, editor, view) => {
+        if (!view.file || !this.app.metadataCache.getFileCache(view.file)?.frontmatter?.['pm-task']) return false
+        if (checking) return true
+        const changes = experimentNumberChanges(editor.getValue())
+        if (changes.length) editor.transaction({ changes })
+        return true
+      }
+    })
+    this.addCommand({
+      id: 'insert-experiment',
+      name: t('workHistory.insertExperiment'),
+      editorCheckCallback: (checking, editor, view) => {
+        const file = view.file
+        if (!file || !this.app.metadataCache.getFileCache(file)?.frontmatter?.['pm-task']) return false
+        if (checking) return true
+        insertExperiment(editor, t('workHistory.newExperiment'))
+        return true
+      }
+    })
     this.addCommand({
       id: 'open-agenda',
       name: t('agenda.title'),

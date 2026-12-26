@@ -95,6 +95,14 @@ export function reminderTime(start?: AgendaDate, due?: AgendaDate): AgendaDate |
   return start?.time ? start : due?.time ? due : undefined
 }
 
+export function agendaRangeLabel({ start, due }: AgendaItem): string {
+  if (!start || !due || start.day > due.day) return ''
+  if (start.day === due.day) return start.time && due.time ? start.time + '–' + due.time : ''
+  const crossYear = start.day.slice(0, 4) !== due.day.slice(0, 4)
+  const format = (date: AgendaDate) => [date.day.slice(crossYear ? 0 : 5).replaceAll('-', '/'), date.time].filter(Boolean).join(' ')
+  return format(start) + '~' + format(due)
+}
+
 function entryOnDay(item: AgendaItem, day: string): AgendaEntry {
   return {
     item,
@@ -132,10 +140,11 @@ export function agendaWeekEntries(items: AgendaItem[], current: Temporal.PlainDa
     const interval = start?.time && due?.time ? { start, due } : undefined
     for (const { date, day, entries } of week) {
       const spanning = interval && interval.start.day <= date && interval.due.day >= date
-      if (!spanning && date !== start?.day && date !== due?.day) continue
+      const covered = start && due && start.day <= date && date <= due.day
+      if (!covered && date !== start?.day && date !== due?.day) continue
       const entry: WeekEntry = entryOnDay(item, date)
       if (entry.due && date < today) entry.overdueDays = day.until(current).days
-      const timestamp = entry.start?.time ?? entry.due?.time
+      const timestamp = covered && start.day !== due.day ? undefined : entry.start?.time ?? entry.due?.time
       if (spanning) {
         const from = interval.start.day === date ? minuteOfDay(interval.start.time!) : 0
         const to = interval.due.day === date ? minuteOfDay(interval.due.time!) : DAY_MINUTES
@@ -178,7 +187,7 @@ export function arrangeWeekSlots(entries: WeekEntry[]) {
 
 export function agendaEntries(items: AgendaItem[], today: Temporal.PlainDate) {
   const current = today.toString()
-  const limit = today.add({ days: 7 }).toString()
+  const windowDays = Array.from({ length: 8 }, (_, days) => today.add({ days }).toString())
   const sections: Record<'overdue' | 'today' | 'upcoming', AgendaEntry[]> = { overdue: [], today: [], upcoming: [] }
   for (const item of items) {
     const { start, due } = item
@@ -187,9 +196,8 @@ export function agendaEntries(items: AgendaItem[], today: Temporal.PlainDate) {
       if (deadline) sections.overdue.push({ item, day: due.day, due, overdueDays: deadline.until(today).days })
       continue
     }
-    const days = new Set([start?.day, due?.day])
-    for (const day of days) {
-      if (!day || day < current || day > limit) continue
+    for (const day of windowDays) {
+      if (day !== start?.day && day !== due?.day && !(start && due && start.day < day && day < due.day)) continue
       sections[day === current ? 'today' : 'upcoming'].push(entryOnDay(item, day))
     }
   }

@@ -1,3 +1,4 @@
+import { experimentSections } from '../../experimentSections'
 import { Component, Keymap, MarkdownRenderer, setIcon, setTooltip, type App } from 'obsidian'
 import type PMPlugin from '#main'
 import { personKeyer, ProjectScope } from '#store'
@@ -60,6 +61,7 @@ const sourceIcons = {
   subproject: { icon: 'git-branch', label: 'workHistory.subproject' },
   task: { icon: 'clipboard-list', label: 'common.task' },
   subtask: { icon: 'list-checks', label: 'workHistory.subtask' },
+  experiment: { icon: 'flask-conical', label: 'workHistory.experiment' },
   'parent-checklist': { icon: 'list-todo', label: 'workHistory.parentChecklist' }
 } as const
 
@@ -254,7 +256,7 @@ export class WorkHistoryView implements SubView {
             const file = task.filePath ? vault.getFileByPath(task.filePath) : null
             const markdown = file ? await vault.cachedRead(file).catch(() => undefined) : undefined
             if (file && markdown !== undefined) {
-              return checklistHistoryEvents(timelineNoteChecklist(markdown), source, { path: file.path, taskId: task.id })
+              return checklistHistoryEvents(timelineNoteChecklist(markdown), source, { path: file.path, taskId: task.id }, file.path, experimentSections(markdown))
                 .map((event) => ({ ...event, taskId: task.id, projectPath: path }))
             }
             await store.loadTaskBody(task)
@@ -312,10 +314,11 @@ export class WorkHistoryView implements SubView {
         const anchor = this.renderEvent(list, event)
         if (event === refreshed && detail && anchor) {
           const previous = detail.event.details
+          const section = detail.event.experiment
           detail.anchor = anchor
           detail.event = event
           anchor.setAttribute('aria-expanded', 'true')
-          if (!event.details || previous?.markdown !== event.details.markdown ||
+          if (section?.ordinal !== event.experiment?.ordinal || section?.markdown !== event.experiment?.markdown || section?.line !== event.experiment?.line || !event.details || previous?.markdown !== event.details.markdown ||
             previous?.sourcePath !== event.details.sourcePath ||
             previous?.sourceLines?.join() !== event.details.sourceLines?.join()) {
             void this.renderDetails(detail)
@@ -419,7 +422,7 @@ export class WorkHistoryView implements SubView {
     }
     const link = target.closest<HTMLAnchorElement>('a.internal-link')
     const href = link?.getAttribute('data-href') ?? link?.getAttribute('href')
-    const details = this.detail?.event.details
+    const details = this.detail?.event.experiment ? { sourcePath: this.detail.event.target?.path ?? ''} : this.detail?.event.details
     if (!href || !details) return
     event.preventDefault()
     event.stopImmediatePropagation()
@@ -430,7 +433,11 @@ export class WorkHistoryView implements SubView {
     detail.component?.unload()
     const content = this.detailContent
     content.empty()
-    const { details, source, checklistText } = detail.event
+    const { experiment, source, checklistText, target } = detail.event
+    this.detailTitle.setText(experiment?.title ?? detail.event.title)
+    const details = experiment && target
+      ? { markdown: experiment.markdown, sourcePath: target.path, sourceLines: experiment.sourceLines }
+      : detail.event.details
     if (!details) {
       detail.component = undefined
       const summary = content.createEl('dl', { cls: 'pm-wh-detail-summary' })
@@ -451,8 +458,29 @@ export class WorkHistoryView implements SubView {
     detail.component = component
     const markdown = content.createDiv()
     try {
-      await MarkdownRenderer.render(this.plugin.app, details.markdown, markdown, details.sourcePath, component)
+      let text = details.markdown
+      const marker = 'pm-' + crypto.randomUUID()
+      if (experiment && target) {
+        const index = experiment.sourceLines.indexOf(target.line)
+        const lines = text.split('\n')
+        if (index >= 0) lines[index] = lines[index].replace(/^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[.\]\s+)/, '$1<span data-pm-focus="' + marker + '"></span>')
+        lines[0] = ''
+        text = lines.join('\n')
+      }
+      await MarkdownRenderer.render(this.plugin.app, text, markdown, details.sourcePath, component)
       if (this.detail !== detail || detail.component !== component) return
+      const anchor = markdown.querySelector('[data-pm-focus="' + marker + '"]')
+      const item = anchor?.closest('li')
+      anchor?.remove()
+      if (item) {
+        item.addClass('pm-exp-highlight')
+        this.detailReading.win.requestAnimationFrame(() => {
+          if (this.detail !== detail || detail.component !== component) return
+          const pane = this.detailReading.getBoundingClientRect()
+          const top = item.getBoundingClientRect().top
+          if (top < pane.top || top + 36 > pane.bottom) this.detailReading.scrollTop += top - pane.top - pane.height / 3
+        })
+      }
       for (const checkbox of markdown.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) checkbox.disabled = true
       for (const table of markdown.querySelectorAll('table')) {
         if (table.closest('.table-wrapper, .markdown-embed, .internal-embed') || table.parentElement?.closest('table')) continue

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Temporal } from '@dotpm/core'
 import {
   agendaEntries,
+  agendaRangeLabel,
   agendaWeekEntries,
   arrangeWeekSlots,
   readChecklistSchedule,
@@ -75,8 +76,8 @@ describe('schedule reminders', () => {
       Temporal.PlainDate.from('2026-11-19')
     )
     expect(week.map(({ day }) => day.day)).toEqual([16, 17, 18, 19, 20, 21, 22])
-    expect(week.map(({ entries }) => entries.length)).toEqual([1, 0, 1, 0, 0, 0, 1])
-    expect(week[0].entries[0]).toMatchObject({ start: { time: '09:00' }, due: { time: '11:00' }, overdueDays: 3 })
+    expect(week.map(({ entries }) => entries.length)).toEqual([2, 1, 1, 0, 0, 0, 1])
+    expect(week[0].entries[1]).toMatchObject({ start: { time: '09:00' }, due: { time: '11:00' }, overdueDays: 3 })
     expect(week[2].entries[0]).toMatchObject({ start: undefined, due: { day: '2026-11-18' }, overdueDays: 1 })
     expect(week[6].entries[0]).toMatchObject({ start: { day: '2026-11-22' }, due: undefined })
   })
@@ -104,6 +105,31 @@ describe('schedule reminders', () => {
       [30, 90, 1, 2],
       [120, undefined, 0, 1]
     ])
+  })
+
+  it('shows each covered day once, including mid-range days and both endpoints', () => {
+    const current = Temporal.PlainDate.from('2026-12-30')
+    const item = { title: 'Review', source: 'test', status: 'todo', path: 'test.md',
+      start: { day: '2026-12-29', time: '18:00' }, due: { day: '2027-01-01', time: '11:30' } }
+    const result = agendaEntries([item], current)
+    expect([...result.today, ...result.upcoming].map(e => e.day)).toEqual(['2026-12-30','2026-12-31','2027-01-01'])
+    expect(agendaRangeLabel(item)).toBe('2026/12/29 18:00~2027/01/01 11:30')
+    expect(agendaRangeLabel({...item, start: { day: item.due.day, time: '09:30' }})).toBe('09:30–11:30')
+    expect(agendaWeekEntries([item], current)[2].entries[0].slot).toEqual({start:0,end:1440})
+    const allDay = {...item, start: {day:'2026-12-01'}, due:{day:'2027-02-01'}}
+    expect(agendaEntries([allDay], current).upcoming).toHaveLength(7)
+    expect(agendaWeekEntries([allDay], current).every(day => day.entries.length === 1 && !day.entries[0].slot)).toBe(true)
+  })
+
+  it('keeps the full original time range on each day of a multi-day schedule', () => {
+    const item = { title: 'Review', source: 'test', status: 'todo', path: 'test.md',
+      start: {day:'2026-12-23',time:'10:00'}, due: {day:'2026-12-25',time:'12:00'} }
+    const current = Temporal.PlainDate.from(item.start.day)
+    const list = agendaEntries([item], current)
+    for (const entries of [[...list.today, ...list.upcoming], agendaWeekEntries([item], current).flatMap(day => day.entries)]) {
+      expect(entries.map(entry => entry.day)).toEqual(['2026-12-23','2026-12-24','2026-12-25'])
+      expect(entries.map(entry => agendaRangeLabel(entry.item))).toEqual(Array(3).fill('12/23 10:00~12/25 12:00'))
+    }
   })
 
   it('chooses a single reminder time and ignores dates without a time', () => {
