@@ -232,6 +232,31 @@ class CompactTaskTimeWidget extends WidgetType {
   }
 }
 
+const sectionIcons = new Map([
+  ["实验目的", "target"], ["实验方案", "clipboard-list"], ["实验材料", "package"],
+  ["实验过程", "list-checks"], ["实验结果", "chart-column"], ["分析讨论", "messages-square"]
+]);
+
+function sectionIcon(text) {
+  const match = /^((?:##[ \t]+)?\d+\.\d+[ \t]+)(\S+)\s*$/.exec(text);
+  const icon = match && sectionIcons.get(match[2]);
+  return icon && { icon, offset: match[1].length + match[2].length };
+}
+
+function makeSectionIcon(doc, icon) {
+  const span = doc.createElement("span");
+  span.className = "pm-section-icon";
+  span.setAttribute("aria-hidden", "true");
+  setIcon(span, icon);
+  return span;
+}
+
+class SectionIconWidget extends WidgetType {
+  constructor(icon) { super(); this.icon = icon; }
+  eq(other) { return this.icon === other.icon; }
+  toDOM(view) { return makeSectionIcon(view.dom.ownerDocument, this.icon); }
+}
+
 function usesCompactTime(view) {
   return !!view.dom.closest(".dotpm-live-native, .markdown-source-view.is-live-preview");
 }
@@ -267,6 +292,13 @@ function timeDecorationRanges(view, { showRunningTime, runningTimeRefreshSeconds
       pos = line.to + 1;
       if (seen.has(line.number) || (changedLines && !changedLines.has(line.number))) continue;
       seen.add(line.number);
+      if (compact && line.text.startsWith("##")) {
+        const section = sectionIcon(line.text);
+        if (section) {
+          ranges.push(Decoration.line({ class: "pm-section-heading" }).range(line.from));
+          ranges.push(Decoration.widget({ widget: new SectionIconWidget(section.icon), side: 1 }).range(line.from + section.offset));
+        }
+      }
       if (compact && line.text.startsWith("Project: [[") &&
           isTaskProjectFooter(view.state.doc.toString(), line.number - 1)) {
         ranges.push(Decoration.replace({}).range(line.from, line.to));
@@ -1848,6 +1880,14 @@ class EditingEnhancements {
     this.registerEditorExtension([createInlineTimeExtension(this), numberExperimentHeadings, reconcileEditedTasks, skipHiddenTaskClock, deletePastHiddenTaskClock, taskSelectionClipboard]);
     this.scheduleCalendarRefresh();
     this.registerMarkdownPostProcessor((root, ctx) => {
+      for (const heading of root.querySelectorAll("h2:not(.pm-section-heading)")) {
+        const section = sectionIcon(heading.textContent);
+        const text = heading.firstChild;
+        if (section && text?.nodeType === 3 && text.length >= section.offset) {
+          heading.addClass("pm-section-heading");
+          text.splitText(section.offset).before(makeSectionIcon(heading.ownerDocument, section.icon));
+        }
+      }
       const paragraph = root.querySelector(":scope > p");
       if (paragraph?.textContent.startsWith("Project: ") && paragraph.querySelector("a.internal-link")) {
         const section = ctx.getSectionInfo(root);

@@ -2095,7 +2095,8 @@ export class ProjectView extends ItemView {
     const editor = view.editor
     const matches = experimentSections(editor.getValue()).filter(section => section.id === id)
     if (matches.length !== 1) { new Notice(t('workHistory.invalidExperiment')); return }
-    const pos = { line: matches[0].line, ch: 3 }
+    const line = matches[0].line
+    const pos = { line, ch: /^ {0,3}#{1,2}\s+/.exec(editor.getLine(line))?.[0].length ?? 0 }
     editor.setCursor(pos)
     editor.scrollIntoView({ from: pos, to: pos }, true)
     editor.focus()

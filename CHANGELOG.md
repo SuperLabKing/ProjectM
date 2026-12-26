@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.33] - 2026-12-26
+
+- Use a level-one subtask title and six numbered level-two sections, each starting with an empty bullet.
+- Display compact section headings with trailing Lucide icons in Live Preview and Reading view without writing icons to Markdown.
+- Support navigation, numbering and purpose extraction for both new and legacy experiment templates.
+
 ## [0.0.32] - 2026-12-26
 
 - Add an optional floating task editor backed by Obsidian's native Markdown editor, with a rounded sliding panel, remembered width and double-click expansion.

@@ -1399,3 +1399,27 @@ textarea.pm-te-summary-input {
 .pm-float-group .pm-experiment-nav > div button { display: grid; grid-template-columns: 1fr auto; align-items: center; }
 .pm-float-group .pm-outline-range { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; --icon-size: 14px; }
 .pm-float-group .pm-outline-range > span { display: inline-flex; }
+
+/* Only numbered template sections in Live Preview and rendered Markdown. */
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-header-2.pm-section-heading,
+.markdown-rendered h2.pm-section-heading {
+  --h2-size: 1.08em;
+  --h2-weight: 600;
+  font-size: var(--h2-size);
+  font-weight: var(--h2-weight);
+}
+.markdown-source-view.mod-cm6 .cm-line.HyperMD-header-2.pm-section-heading .cm-header-2 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+.pm-section-icon { display: none; }
+:is(.HyperMD-header-2, h2).pm-section-heading .pm-section-icon {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: -0.12em;
+  margin-inline-start: .42em;
+  color: var(--text-muted);
+  --icon-size: .96em;
+  pointer-events: none;
+  user-select: none;
+}

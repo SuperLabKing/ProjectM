@@ -22,7 +22,7 @@ describe('single-note experiments', () => {
   })
 
   it('reads multi-line purposes without leaking the next block or another experiment', () => {
-    const first = experimentTemplate('A').replace('**1.2', '第一行\n\n第二行\n**1.2')
+    const first = experimentTemplate('A').replace('- ', '- 第一行\n\n- 第二行')
     const text = first + '\n---\n' + experimentTemplate('B', 2) + '\n---\n## C\n<!-- pm:experiment c -->\n### 实验目的\n旧版内容\n### 实验方案\n其他内容'
     expect(experimentSections(text).map(section => section.purpose)).toEqual(['第一行 第二行', '', '旧版内容'])
     expect(experimentSections('## A\n**1.2 实验方案**\n方案')[0].purpose).toBe('')
@@ -31,14 +31,22 @@ describe('single-note experiments', () => {
   it('provides a title and six sections for every insertion', () => {
     const body = experimentTemplate('比较')
     expect(body).not.toContain('pm:experiment')
-    expect(body).toContain('## 1. 比较\n**1.1 实验目的**')
+    expect(body).toContain('# 1. 比较\n## 1.1 实验目的\n- ')
     expect(body).not.toContain('- [ ]')
-    expect(body).toContain('**1.1 实验目的**\n**1.2 实验方案**')
-    expect(body).not.toContain('\n\n**1.6')
-    expect(body).toContain('**1.3 实验材料**\n| 名称')
-    expect(body).not.toMatch(/^### /m)
-    expect(body.match(/^## .+$/gm)).toEqual(['## 1. 比较'])
-    expect(body.match(/^\*\*.+\*\*$/gm)).toEqual(['**1.1 实验目的**','**1.2 实验方案**','**1.3 实验材料**','**1.4 实验过程**','**1.5 实验结果**','**1.6 分析讨论**'])
+    expect(body.split('\n').slice(1)).toEqual([
+      '## 1.1 实验目的', '- ', '## 1.2 实验方案', '- ', '## 1.3 实验材料', '- ',
+      '## 1.4 实验过程', '- ', '## 1.5 实验结果', '- ', '## 1.6 分析讨论', '- '
+    ])
+    expect(experimentSections(body)[0].purpose).toBe('')
+    expect(experimentNumberChanges(body)).toEqual([])
+  })
+
+  it('renumbers H1 and H2 without absorbing ordinary headings or legacy experiments', () => {
+    const text = experimentTemplate('A', 3) + '\n\n---\n\n## 2. B\n**2.1 实验目的**\n原文\n# Notes\n## Details'
+    expect(experimentSections(text).map(s => s.headings.length)).toEqual([6, 1])
+    const edits = experimentNumberChanges(text)
+    expect(edits.map(e => e.text)).toEqual(['1. ', '1.1 ', '1.2 ', '1.3 ', '1.4 ', '1.5 ', '1.6 '])
+    expect(edits.map(e => e.from.ch)).toEqual([2, 3, 3, 3, 3, 3, 3])
   })
 
   it('keeps legacy headings and ignores ordinary emphasis and fenced labels', () => {
@@ -61,7 +69,7 @@ describe('single-note experiments', () => {
     insertExperiment(editor, 'B')
     const sections = experimentSections(editor.getValue())
     expect(lines.filter(line => line === '---')).toHaveLength(1)
-    expect(lines[selected]).toBe('## 2. B')
+    expect(lines[selected]).toBe('# 2. B')
     expect(sections[0].markdown).not.toContain('---')
     expect(sections[1].markdown).not.toContain('Project:')
   })

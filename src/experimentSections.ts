@@ -10,7 +10,7 @@ export function insertExperiment(editor: Editor, name: string): void {
   const line = pos.line + prefix.split('\n').length - 1
   const body = experimentTemplate(name, count + 1)
   editor.replaceRange(prefix + body + '\n\n', pos)
-  const ch = ('## ' + (count + 1) + '. ').length
+  const ch = ('# ' + (count + 1) + '. ').length
   const from = { line, ch }
   const to = { line, ch: ch + name.length }
   editor.setSelection(from, to)
@@ -31,14 +31,11 @@ export interface ExperimentSection {
 }
 
 export function experimentTemplate(name: string, ordinal = 1): string {
-  let part = 0
-  const label = (title: string) => `**${ordinal}.${++part} ${title}**`
-  return [
-    '## ' + ordinal + '. ' + name,
-    label('实验目的'), label('实验方案'),
-    label('实验材料'), '| 名称 | 编号 | 备注 |', '| --- | --- | --- |', '| | | |', '',
-    label('实验过程'), label('实验结果'), label('分析讨论')
-  ].join('\n')
+  const lines = ['# ' + ordinal + '. ' + name]
+  for (const [i, label] of ['实验目的', '实验方案', '实验材料', '实验过程', '实验结果', '分析讨论'].entries()) {
+    lines.push('## ' + ordinal + '.' + (i + 1) + ' ' + label, '- ')
+  }
+  return lines.join('\n')
 }
 
 const boldSection = /^ {0,3}\*\*(?:\d+\.\d+[ \t]+\S.*|实验目的|实验方案|实验材料|实验过程|实验结果|分析讨论)\*\*[ \t]*$/
@@ -53,11 +50,13 @@ export function experimentBodyEnd(lines: string[]): number {
 }
 
 export function experimentSections(text: string): ExperimentSection[] {
-  if (!text.includes('pm:experiment') && !text.includes('**')) return []
+  if (!text.includes('##')) return []
   const lines = text.split(/\r?\n/)
   const sections: ExperimentSection[] = []
   let current: { title: string; line: number; id: string } | undefined
   let legacyMarkerLine = -1
+  let topLevel = false
+  const partHeading = /^ {0,3}##[ \t]+(?:\d+\.\d+[ \t]+\S.*|实验目的|实验方案|实验材料|实验过程|实验结果|分析讨论)\s*$/
   let headings: number[] = []
   const marker = /^\s*<!--\s*pm:experiment\s+([\w-]+)\s*-->\s*$/
   const templateLabel = /^ {0,3}\*\*\d+\.\d+[ \t]+(?:实验目的|实验方案|实验材料|实验过程|实验结果|分析讨论)\*\*/
@@ -71,9 +70,10 @@ export function experimentSections(text: string): ExperimentSection[] {
     const sourceLines: number[] = []
     for (let n = current.line; n < end; n++) if (n !== legacyMarkerLine) sourceLines.push(n)
     const index = headings.findIndex(n =>
-      /^ {0,3}(?:\*\*|###[ \t]+)(?:\d+\.\d+[ \t]+)?实验目的(?:\*\*)?\s*$/.test(lines[n])
+      /^ {0,3}(?:\*\*|#{2,3}[ \t]+)(?:\d+\.\d+[ \t]+)?实验目的(?:\*\*)?\s*$/.test(lines[n])
     )
     const purpose = index < 0 ? '' : lines.slice(headings[index] + 1, headings[index + 1] ?? end)
+      .map(line => line.replace(/^\s*[-*+](?:\s+|$)/, ''))
       .join(' ').replace(/\s+/g, ' ').trim()
     sections.push({ ...current, purpose, end, sourceLines, headings, ordinal: sections.length + 1, markdown: sourceLines.map(n => lines[n]).join('\n') })
     headings = []
@@ -93,15 +93,22 @@ export function experimentSections(text: string): ExperimentSection[] {
       continue
     }
     fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? ''
-    if (!fence && current && (/^ {0,3}###[ \t]+\S/.test(line) || boldSection.test(line))) headings.push(n)
+    if (!fence && current && (topLevel ? partHeading.test(line) : /^ {0,3}###[ \t]+\S/.test(line) || boldSection.test(line))) {
+      headings.push(n)
+      continue
+    }
     if (fence || !/^ {0,3}#{1,2}(?:\s|$)/.test(line)) continue
-    const title = /^ {0,3}##[ \t]+(.+)/.exec(line)?.[1].trim()
+    const title = /^ {0,3}#{1,2}[ \t]+(.+)/.exec(line)?.[1].trim()
     let next = n + 1
     while (next < end && !lines[next].trim()) next++
     const legacyId = marker.exec(lines[next] ?? '')?.[1]
-    const isExperiment = !!title && (!!legacyId || templateLabel.test(lines[next] ?? ''))
+    const h1 = /^ {0,3}#[ \t]/.test(line)
+    const isExperiment = !!title && (h1
+      ? /^ {0,3}##[ \t]+\d+\.\d+[ \t]+(?:实验目的|实验方案|实验材料|实验过程|实验结果|分析讨论)\s*$/.test(lines[next] ?? '')
+      : !!legacyId || templateLabel.test(lines[next] ?? ''))
     finish(n, isExperiment)
     if (!title || !isExperiment) continue
+    topLevel = h1
     legacyMarkerLine = legacyId ? next : -1
     // Navigation keys are local to the note, including for repeated titles.
     const key = title.replace(/^\d+\.\s+/, '')
@@ -129,7 +136,7 @@ export function experimentNumberChanges(text: string) {
   const changes = []
   for (const [line, number] of numbers) {
     const child = number.includes('.')
-    const heading = /^ {0,3}(?:#{2,3}[ \t]+|\*\*)/.exec(lines[line])![0]
+    const heading = /^ {0,3}(?:#{1,3}[ \t]+|\*\*)/.exec(lines[line])![0]
     const title = lines[line].slice(heading.length)
     const old = (child ? /^\d+\.\d+[ \t]+/ : /^\d+\.[ \t]+/).exec(title)?.[0] ?? ''
     const prefix = number + (child ? ' ' : '. ')
