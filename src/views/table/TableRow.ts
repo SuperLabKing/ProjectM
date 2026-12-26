@@ -260,7 +260,7 @@ function renderTitleCell(row: HTMLElement, flat: TableTreeRow, project: Project,
     showTagColors: ctx.plugin.settings.showTagColors,
     onOpenNote: task.filePath ? () => { void ctx.plugin.openAsMarkdown(task.filePath!) } : undefined,
     onTitleClick: () => {
-      if (['panel', 'native-split'].includes(ctx.plugin.settings.taskEditorSurface)) {
+      if (['panel', 'native-split', 'floating'].includes(ctx.plugin.settings.taskEditorSurface)) {
         ctx.state.selectedTaskId = task.id
         updateSelectedRow(ctx.state)
       }

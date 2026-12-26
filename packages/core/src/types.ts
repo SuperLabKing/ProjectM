@@ -447,7 +447,7 @@ export interface PMSettings {
   /** Moment-style tokens for every date label. Empty follows the interface language. */
   dateFormat: string
   saveTaskOnClose: boolean
-  taskEditorSurface: 'modal' | 'tab' | 'panel' | 'native-split'
+  taskEditorSurface: 'modal' | 'tab' | 'panel' | 'native-split' | 'floating'
   projectTimelineLayout: 'drilldown' | 'nested'
   timeStatusColors: Partial<Record<TimeStatus, TimeStatusAppearance>>
   editingEnhancements?: Record<string, unknown>

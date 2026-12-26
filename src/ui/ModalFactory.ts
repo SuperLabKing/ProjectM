@@ -218,7 +218,7 @@ export interface OpenTaskModalOpts {
 
 export function openTaskModal(plugin: PMPlugin, project: Project, opts: OpenTaskModalOpts): void {
   const surface = plugin.settings.taskEditorSurface
-  if (opts.task && (surface === 'panel' || surface === 'native-split') && !Platform.isPhone) {
+  if (opts.task && (surface === 'panel' || surface === 'native-split' || surface === 'floating') && !Platform.isPhone) {
     const views = plugin.app.workspace.getLeavesOfType('pm-project').map((leaf) => leaf.view as ProjectView)
     const anchor = opts.anchor
     const view = anchor

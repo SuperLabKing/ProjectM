@@ -157,7 +157,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       return cell
     },
     'circle-dot'
-  )
+  ).addClass('pm-brief-field')
 
   renderPropRow(
     essential,
@@ -201,7 +201,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       return cell
     },
     'calendar-clock'
-  )
+  ).addClass('pm-brief-field')
 
   // Milestones reserve the Start cell only in the expanded property grid.
   if (task.type !== 'milestone') {
@@ -303,8 +303,8 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
         return cell
       },
       'percent'
-    )
-    renderPropRow(summaryGrid, t('time.checklistWorkTime'), () => ctx.workTime, 'clock')
+    ).addClass('pm-brief-field')
+    renderPropRow(summaryGrid, t('time.checklistWorkTime'), () => ctx.workTime, 'clock').addClass('pm-brief-field')
   }
 
   if (task.recurrence || shownExtras.has('repeat')) {

@@ -1,3 +1,4 @@
+import { FloatingTask } from './FloatingTask'
 import { experimentSections, insertExperiment } from '../experimentSections'
 import { getFrontMatterInfo, ItemView, MarkdownView, Menu, Notice, Platform, Scope, setIcon, type TFile, WorkspaceLeaf } from 'obsidian'
 import type PMPlugin from '#main'
@@ -196,6 +197,7 @@ export class ProjectView extends ItemView {
   private projectTreeOpen = !Platform.isPhone
   private projectTreeKey: string | undefined
   private taskDetails?: TaskDetailPanel
+  private floating?: FloatingTask
   private nativeTaskSplit?: { leaf: WorkspaceLeaf; file: TFile; taskId: string }
   private nativeTaskProperties?: { mount: HTMLElement; view: MarkdownView; file: TFile; editor: TaskEditor }
   private nativeTaskOpen = Promise.resolve()
@@ -321,6 +323,8 @@ export class ProjectView extends ItemView {
   async onClose(): Promise<void> {
     this.takePendingTaskClick()
     this.nativeTaskRequest++
+    if (this.floating) await this.closeOwnedFloat()
+    this.dropFloat()
     await this.unmountNativeTaskProperties()
     await this.taskDetails?.close(false)
     this.subview?.destroy?.()
@@ -379,12 +383,19 @@ export class ProjectView extends ItemView {
     this.registerDomEvent(this.bodyEl, 'dblclick', (event) => this.handleTaskDoubleClick(event), { capture: true })
     this.emptyEl = content.createDiv('pm-filter-empty pm-hidden')
     this.taskDetails = new TaskDetailPanel(layout, this.plugin, this.keyScope)
+    this.registerEvent(this.app.workspace.on('quit', tasks => {
+      if (this.floating) tasks.add(() => this.closeOwnedFloat())
+    }))
     this.registerEvent(this.app.workspace.on('layout-change', () => {
       const properties = this.nativeTaskProperties
       if (!properties) return
       if (properties.view.file !== properties.file ||
           !this.app.workspace.getLeavesOfType('markdown').includes(properties.view.leaf)) {
+        this.dropFloat()
         void this.unmountNativeTaskProperties(true)
+      } else if (this.floating && (properties.view.leaf.getViewState().pinned ||
+        !this.floating.update(properties.view.containerEl, undefined))) {
+        this.dropFloat()
       }
     }))
     this.registerDomEvent(content, 'click', (event) => {
@@ -399,10 +410,10 @@ export class ProjectView extends ItemView {
       const blank = target === content || target === this.bodyEl || target.matches('.pm-table-wrapper') ||
         row?.matches('.pm-table-spacer, .pm-table-add-row')
       const native = this.nativeTaskSplit
-      if (this.plugin.settings.taskEditorSurface === 'native-split' &&
+      if (['native-split', 'floating'].includes(this.plugin.settings.taskEditorSurface) &&
           native && this.app.workspace.getLeavesOfType('markdown').includes(native.leaf) &&
           native.leaf.getViewState().state?.file === native.file.path) {
-        if (blank) {
+        if (blank || (this.floating && row?.dataset.pmFoldRow === native.taskId)) {
           this.takePendingTaskClick()
           this.closeNativeTaskDetails()
         } else if (row?.dataset.pmFoldRow && row.dataset.pmFoldRow !== native.taskId) {
@@ -2009,10 +2020,20 @@ export class ProjectView extends ItemView {
     void this.taskDetails?.open(project, opts.task, opts.onSave)
   }
 
+  private dropFloat() {
+    this.floating?.destroy()
+    this.floating = undefined
+  }
+
   openNativeTaskDetails(project: Project, task: Task, onSave: (task: Task) => void | Promise<void>, experimentId?: string, afterInsert?: () => void): boolean {
     const { workspace, vault } = this.app
     const file = task.filePath ? vault.getFileByPath(task.filePath) : null
     if (!file) return false
+    const floating = this.plugin.settings.taskEditorSurface === 'floating'
+    if (floating && this.floating && this.nativeTaskSplit?.file === file && !experimentId && !afterInsert) {
+      this.closeNativeTaskDetails()
+      return true
+    }
     const request = ++this.nativeTaskRequest
     // Native file changes commit through MarkdownView. Serialize navigation so a
     // second click cannot change its file while the first switch is still saving.
@@ -2030,7 +2051,11 @@ export class ProjectView extends ItemView {
         (!current.pinned || owned.file === file)
       if ((!reuse || owned.file !== file) && !(await this.unmountNativeTaskProperties())) return
       if (request !== this.nativeTaskRequest) return
+      if (!reuse || !floating) this.dropFloat()
       const target = reuse ? owned.leaf : workspace.createLeafBySplit(this.leaf, 'vertical')
+      if (floating && (!reuse || !current?.pinned) && !this.floating) {
+        this.floating = FloatingTask.open(this.app, this.containerEl, target, () => this.closeNativeTaskDetails())
+      }
       if (!reuse || owned.file !== file || ((afterInsert || experimentId) && current?.state?.mode !== 'source')) {
         await this.plugin.openAsMarkdown(file.path, target, { active: false, state: { mode: 'source' } })
         this.nativeTaskSplit = { leaf: target, file, taskId: task.id }
@@ -2041,6 +2066,10 @@ export class ProjectView extends ItemView {
       if (target.view instanceof MarkdownView && !this.nativeTaskProperties) {
         this.mountNativeTaskProperties(target.view, file, project, task, onSave)
       }
+      if (floating && !this.floating && !target.getViewState().pinned)
+        this.floating = FloatingTask.open(this.app, this.containerEl, target, () => this.closeNativeTaskDetails())
+      if (this.floating && !this.floating.update(target.view.containerEl,
+        [...this.plugin.index.ancestorRefs(project.filePath).map(ref => ref.title), project.title], project.icon)) this.dropFloat()
       workspace.setActiveLeaf(target, { focus: true })
       if (afterInsert) {
         if (!(target.view instanceof MarkdownView) || target.view.file !== file || target.view.getMode() !== 'source' ||
@@ -2055,6 +2084,7 @@ export class ProjectView extends ItemView {
         this.jumpToExperiment(target.view, experimentId)
       }
     }).catch((error: unknown) => {
+      this.dropFloat()
       console.error('[PM] Could not open native task editor', error)
       new Notice(t('common.somethingWentWrong'))
     })
@@ -2087,7 +2117,7 @@ export class ProjectView extends ItemView {
             new Notice(t('workHistory.invalidExperiment'))
             return
           }
-          insertExperiment(view.editor, t('workHistory.newExperiment'))
+          insertExperiment(view.editor, t(this.floating ? 'workHistory.newSubtask' : 'workHistory.newExperiment'))
           await view.save()
         },
         jump: id => { if (sameFile()) this.jumpToExperiment(view, id) },
@@ -2115,6 +2145,7 @@ export class ProjectView extends ItemView {
       properties.mount.remove()
       properties.view.contentEl.removeClass('pm-native-task-editor')
     }
+    if (this.floating && !navigated && properties.view.file === properties.file) await properties.view.save()
     const saved = await properties.editor.flush()
     if (saved || navigated) {
       if (this.nativeTaskProperties === properties) this.nativeTaskProperties = undefined
@@ -2127,7 +2158,12 @@ export class ProjectView extends ItemView {
     return saved
   }
 
-  private closeNativeTaskDetails(closePinned = false): void {
+  private closeOwnedFloat() {
+    if (this.floating) this.closeNativeTaskDetails(false, true)
+    return this.nativeTaskOpen
+  }
+
+  private closeNativeTaskDetails(closePinned = false, teardown = false): void {
     const request = ++this.nativeTaskRequest
     this.nativeTaskOpen = this.nativeTaskOpen.then(async () => {
       if (request !== this.nativeTaskRequest) return
@@ -2135,15 +2171,21 @@ export class ProjectView extends ItemView {
       if (!native || !this.app.workspace.getLeavesOfType('markdown').includes(native.leaf)) return
       const state = native.leaf.getViewState()
       if (state.state?.file !== native.file.path || (state.pinned && !closePinned)) return
+      if (teardown && !this.floating) return
+      if (!teardown) await this.floating?.leave()
+      if (request !== this.nativeTaskRequest || native.leaf.getViewState().state?.file !== native.file.path ||
+        (native.leaf.getViewState().pinned && !closePinned)) return
       if (!(await this.unmountNativeTaskProperties()) || request !== this.nativeTaskRequest) return
-      if (native.leaf.getViewState().state?.file !== native.file.path) return
+      const latest = native.leaf.getViewState()
+      if (latest.state?.file !== native.file.path || (latest.pinned && !closePinned) || (teardown && !this.floating)) return
       this.nativeTaskSplit = undefined
+      this.dropFloat()
       native.leaf.detach()
       if (this.subview instanceof TableView) this.subview.clearTaskHighlight()
     }).catch((error: unknown) => {
       console.error('[PM] Could not close native task editor', error)
       new Notice(t('common.somethingWentWrong'))
-    })
+    }).finally(() => this.floating?.cancelLeave())
   }
 
   openLinkedTaskDetails(project: Project, id: string, path: string): void {

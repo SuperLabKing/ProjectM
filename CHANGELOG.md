@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.32] - 2026-12-26
+
+- Add an optional floating task editor backed by Obsidian's native Markdown editor, with a rounded sliding panel, remembered width and double-click expansion.
+- Show the full project path, description and a compact property summary. Expand all properties in one click.
+- Show actual dates or date ranges in the floating subtask outline and update them as the note changes.
+- Keep task switching free of text animations and prevent closing from stalling in background windows.
+
 ## [0.0.31] - 2026-12-26
 
 - Add numbered sub-experiments in a single task note, with table expansion, outline navigation and highlighted review entries.
