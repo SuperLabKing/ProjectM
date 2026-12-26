@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.31] - 2026-12-26
+
+- Add numbered sub-experiments in a single task note, with table expansion, outline navigation and highlighted review entries.
+- Sync each experiment's purpose to its table description and outline tooltip while editing.
+- Compact task properties, keep project links in frontmatter and restore the last project view.
+- Show full agenda time ranges on every date they span.
+
 ## [0.0.30] - 2026-12-23
 
 - Configure separate defaults and reorderable shortcuts for snoozing, postponing and extending reminders.
