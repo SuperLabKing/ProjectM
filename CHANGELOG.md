@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.34] - 2026-12-27
+
+- Defer automatic experiment numbering to Header Enhancer when enabled for the current document.
+- Accept space-separated experiment numbers and repair alternating duplicate prefixes on explicit renumbering.
+
 ## [0.0.33] - 2026-12-26
 
 - Use a level-one subtask title and six numbered level-two sections, each starting with an empty bullet.

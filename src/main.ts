@@ -1,4 +1,4 @@
-import { experimentNumberChanges, insertExperiment } from './experimentSections'
+import { experimentNumberChanges, headerEnhancerActive, insertExperiment } from './experimentSections'
 import { MarkdownView, Notice, Platform, Plugin, WorkspaceLeaf, type OpenViewState, type ViewState } from 'obsidian'
 import {
   DEFAULT_PALETTE_COLOR,
@@ -200,7 +200,7 @@ export default class PMPlugin extends Plugin {
       editorCheckCallback: (checking, editor, view) => {
         if (!view.file || !this.app.metadataCache.getFileCache(view.file)?.frontmatter?.['pm-task']) return false
         if (checking) return true
-        const changes = experimentNumberChanges(editor.getValue())
+        const changes = experimentNumberChanges(editor.getValue(), headerEnhancerActive(this.app, view.file.path) ? 'external' : 'manual')
         if (changes.length) editor.transaction({ changes })
         return true
       }
@@ -212,7 +212,7 @@ export default class PMPlugin extends Plugin {
         const file = view.file
         if (!file || !this.app.metadataCache.getFileCache(file)?.frontmatter?.['pm-task']) return false
         if (checking) return true
-        insertExperiment(editor, t('workHistory.newExperiment'))
+        insertExperiment(editor, t('workHistory.newExperiment'), headerEnhancerActive(this.app, file.path))
         return true
       }
     })

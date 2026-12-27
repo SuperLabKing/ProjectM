@@ -1,6 +1,16 @@
-import type { Editor } from 'obsidian'
+import type { App, Editor } from 'obsidian'
 
-export function insertExperiment(editor: Editor, name: string): void {
+export function headerEnhancerActive(app: App, path?: string): boolean {
+  if (!path) return false
+  type Enhancer = { getDocumentAutoNumberingState?: (path: string) => boolean }
+  const host = app as App & { plugins?: { plugins?: Record<string, Enhancer> } }
+  const plugin = host.plugins?.plugins?.['header-enhancer']
+  if (!plugin) return false
+  // Avoid competing writes if the other plugin is still loading.
+  try { return plugin.getDocumentAutoNumberingState?.(path) ?? true } catch { return true }
+}
+
+export function insertExperiment(editor: Editor, name: string, external = false): void {
   const lines = editor.getValue().split('\n')
   const at = experimentBodyEnd(lines)
   const pos = at ? { line: at - 1, ch: lines[at - 1].length } : { line: 0, ch: 0 }
@@ -8,9 +18,9 @@ export function insertExperiment(editor: Editor, name: string): void {
   const separate = at && lines[at - 1].trim() !== '---' && count
   const prefix = separate ? '\n\n---\n\n' : at ? '\n\n' : ''
   const line = pos.line + prefix.split('\n').length - 1
-  const body = experimentTemplate(name, count + 1)
+  const body = experimentTemplate(name, count + 1, external)
   editor.replaceRange(prefix + body + '\n\n', pos)
-  const ch = ('# ' + (count + 1) + '. ').length
+  const ch = body.indexOf('\n') - name.length
   const from = { line, ch }
   const to = { line, ch: ch + name.length }
   editor.setSelection(from, to)
@@ -30,8 +40,8 @@ export interface ExperimentSection {
   headings: number[]
 }
 
-export function experimentTemplate(name: string, ordinal = 1): string {
-  const lines = ['# ' + ordinal + '. ' + name]
+export function experimentTemplate(name: string, ordinal = 1, external = false): string {
+  const lines = ['# ' + ordinal + (external ? ' ' : '. ') + name]
   for (const [i, label] of ['实验目的', '实验方案', '实验材料', '实验过程', '实验结果', '分析讨论'].entries()) {
     lines.push('## ' + ordinal + '.' + (i + 1) + ' ' + label, '- ')
   }
@@ -111,7 +121,7 @@ export function experimentSections(text: string): ExperimentSection[] {
     topLevel = h1
     legacyMarkerLine = legacyId ? next : -1
     // Navigation keys are local to the note, including for repeated titles.
-    const key = title.replace(/^\d+\.\s+/, '')
+    const key = title.replace(h1 ? /^\d+\.?\s+/ : /^\d+\.\s+/, '')
     const occurrence = (occurrences.get(key) ?? 0) + 1
     occurrences.set(key, occurrence)
     current = { title, id: legacyId ?? 'section:' + occurrence + ':' + key, line: n }
@@ -129,7 +139,7 @@ export function experimentHeadingNumbers(text: string): Map<number, string> {
   return numbers
 }
 
-export function experimentNumberChanges(text: string) {
+export function experimentNumberChanges(text: string, mode: 'auto' | 'manual' | 'external' = 'auto') {
   const numbers = experimentHeadingNumbers(text)
   if (!numbers.size) return []
   const lines = text.split(/\r?\n/)
@@ -138,7 +148,15 @@ export function experimentNumberChanges(text: string) {
     const child = number.includes('.')
     const heading = /^ {0,3}(?:#{1,3}[ \t]+|\*\*)/.exec(lines[line])![0]
     const title = lines[line].slice(heading.length)
-    const old = (child ? /^\d+\.\d+[ \t]+/ : /^\d+\.[ \t]+/).exec(title)?.[0] ?? ''
+    const h1 = heading.trim() === '#'
+    // Only an explicit repair can remove the alternating prefixes left by both plugins.
+    const conflict = h1 && mode !== 'auto' && /^(\d+)(?:\.[ \t]+\1[ \t]+(?:\1\.[ \t]+\1[ \t]+)*(?:\1\.[ \t]+)?|[ \t]+\1\.[ \t]+(?:\1[ \t]+\1\.[ \t]+)*)(?=\S)/.exec(title)
+    if (mode === 'external') {
+      if (conflict) changes.push({ from: { line, ch: heading.length }, to: { line, ch: heading.length + conflict[0].length }, text: conflict[1] + ' ' })
+      continue
+    }
+    if (!conflict && h1 && /^\d+[ \t]+/.test(title)) continue
+    const old = conflict ? conflict[0] : (child ? /^\d+\.\d+[ \t]+/ : /^\d+\.[ \t]+/).exec(title)?.[0] ?? ''
     const prefix = number + (child ? ' ' : '. ')
     if (old === prefix) continue
     changes.push({ from: { line, ch: heading.length }, to: { line, ch: heading.length + old.length }, text: prefix })

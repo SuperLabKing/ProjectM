@@ -5,6 +5,26 @@ import { timelineNoteChecklist } from './views/gantt/timelineDates'
 import { checklistHistoryEvents } from './views/gantt/workHistory'
 
 describe('single-note experiments', () => {
+  it('keeps Header Enhancer titles stable and preserves the section key', () => {
+    const external = experimentTemplate('核对', 1, true)
+    expect(external.startsWith('# 1 核对\n')).toBe(true)
+    expect(experimentNumberChanges(external)).toEqual([])
+    expect(experimentSections(external)[0].id).toBe(experimentSections(experimentTemplate('核对'))[0].id)
+    expect(experimentNumberChanges(external.replace('# 1 ', '# 2026 '))).toEqual([])
+  })
+
+  it('only collapses alternating duplicates on explicit repair, without consuming a numeric title', () => {
+    const body = experimentTemplate('2026 核对', 2, true)
+    const bad = body.replace('# 2 ', '# 2 2. 2 2. 2 2. ')
+    expect(experimentNumberChanges(bad, 'external')).toEqual([{from:{line:0,ch:2},to:{line:0,ch:17},text:'2 '}])
+    expect(experimentNumberChanges(body, 'external')).toEqual([])
+    expect(experimentNumberChanges(bad).some(c=>c.from.line===0)).toBe(false)
+    expect(experimentNumberChanges(bad, 'manual')[0].text).toBe('1. ')
+    for (const prefix of ['2. 2 2. 2 2. 2 ', '2. 2 2. 2 2. 2 2. ']) {
+      const note = body.replace('# 2 ', '# ' + prefix)
+      expect(experimentNumberChanges(note, 'external')).toEqual([{from:{line:0,ch:2},to:{line:0,ch:2+prefix.length},text:'2 '}])
+    }
+  })
   it('keeps source positions across plain templates and legacy markers', () => {
     const text = '## A\n**1.1 实验目的**\n---\n## B\n<!-- pm:experiment b -->\ntext'
     const [a, b] = experimentSections(text)

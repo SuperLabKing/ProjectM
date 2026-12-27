@@ -1,5 +1,5 @@
 import { FloatingTask } from './FloatingTask'
-import { experimentSections, insertExperiment } from '../experimentSections'
+import { experimentSections, headerEnhancerActive, insertExperiment } from '../experimentSections'
 import { getFrontMatterInfo, ItemView, MarkdownView, Menu, Notice, Platform, Scope, setIcon, type TFile, WorkspaceLeaf } from 'obsidian'
 import type PMPlugin from '#main'
 import { addTabPageItems, PROJECT_OVERVIEW_ICON, refreshTabTitle } from '#ui/tab'
@@ -2077,7 +2077,7 @@ export class ProjectView extends ItemView {
           new Notice(t('workHistory.invalidExperiment'))
           return
         }
-        insertExperiment(target.view.editor, t('workHistory.newExperiment'))
+        insertExperiment(target.view.editor, t('workHistory.newExperiment'), headerEnhancerActive(this.app, file.path))
         await target.view.save()
         afterInsert()
       } else if (experimentId && target.view instanceof MarkdownView) {
@@ -2118,7 +2118,7 @@ export class ProjectView extends ItemView {
             new Notice(t('workHistory.invalidExperiment'))
             return
           }
-          insertExperiment(view.editor, t(this.floating ? 'workHistory.newSubtask' : 'workHistory.newExperiment'))
+          insertExperiment(view.editor, t(this.floating ? 'workHistory.newSubtask' : 'workHistory.newExperiment'), headerEnhancerActive(this.app, file.path))
           await view.save()
         },
         jump: id => { if (sameFile()) this.jumpToExperiment(view, id) },

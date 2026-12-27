@@ -5,7 +5,8 @@
  */
 const { Setting, MarkdownRenderer, Menu, Modal, Notice, Scope, FuzzySuggestModal, setIcon, getFrontMatterInfo, parseYaml } = require("obsidian");
 
-const { experimentNumberChanges } = require("../experimentSections");
+const { editorInfoField } = require("obsidian");
+const { experimentNumberChanges, headerEnhancerActive } = require("../experimentSections");
 const SECTION_SEL = ".pm-modal-desc-section";
 const TEXTAREA_SEL = "textarea.pm-modal-description";
 const PREVIEW_SEL = ".pm-modal-desc-preview";
@@ -919,7 +920,7 @@ function isUnindentedParagraph(line) {
   return /^\S/.test(line.text) && !taskLineStructure(line.text);
 }
 
-const numberExperimentHeadings = EditorState.transactionFilter.of(transaction => {
+const numberExperimentHeadings = app => EditorState.transactionFilter.of(transaction => {
   if (!transaction.docChanged || !["input", "insert", "delete", "move"].some(type => transaction.isUserEvent(type))) return transaction;
   const previous = transaction.startState.doc, doc = transaction.newDoc;
   let headingsChanged = false;
@@ -928,6 +929,8 @@ const numberExperimentHeadings = EditorState.transactionFilter.of(transaction =>
     if (b > oldLine.to || to > newLine.to || [oldLine, newLine].some(line => /^ {0,3}(?:#{1,3}\s|\*\*|<!--\s*pm:experiment)/.test(line.text))) headingsChanged = true;
   });
   if (!headingsChanged) return transaction;
+  const path = transaction.startState.field(editorInfoField, false)?.file?.path;
+  if (headerEnhancerActive(app, path)) return transaction;
   const changes = experimentNumberChanges(doc.toString()).map(change => {
     const start = doc.line(change.from.line + 1).from;
     return { from: start + change.from.ch, to: start + change.to.ch, insert: change.text };
@@ -1877,7 +1880,7 @@ class EditingEnhancements {
     });
 
     this.inlineTimeViews = new Set();
-    this.registerEditorExtension([createInlineTimeExtension(this), numberExperimentHeadings, reconcileEditedTasks, skipHiddenTaskClock, deletePastHiddenTaskClock, taskSelectionClipboard]);
+    this.registerEditorExtension([createInlineTimeExtension(this), numberExperimentHeadings(this.app), reconcileEditedTasks, skipHiddenTaskClock, deletePastHiddenTaskClock, taskSelectionClipboard]);
     this.scheduleCalendarRefresh();
     this.registerMarkdownPostProcessor((root, ctx) => {
       for (const heading of root.querySelectorAll("h2:not(.pm-section-heading)")) {
