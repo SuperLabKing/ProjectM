@@ -1355,7 +1355,7 @@ textarea.pm-te-summary-input {
 }
 .pm-float-group .pm-te-header { display: none; }
 .pm-float-group .pm-te-header:has(.pm-te-save-state:not([data-state="saved"])) {
-  display: flex; position: absolute; right: 54px; bottom: 100%; height: 38px;
+  display: flex; position: absolute; right: 90px; bottom: 100%; height: 38px;
   padding: 0 4px; border: none; background: var(--background-primary);
 }
 .pm-float-group .pm-te-header > :not(.pm-te-save-state), .pm-float-group .pm-te-header::before { display: none; }

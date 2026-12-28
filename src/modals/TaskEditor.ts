@@ -335,6 +335,15 @@ export class TaskEditor {
     await openTaskByPath(this.plugin, filePath)
   }
 
+  private async openTaskMarkdown(): Promise<void> {
+    if (!(await this.flush())) return
+    const current = flattenTasks(this.project.tasks).find(({ task }) => task.id === this.task.id)?.task
+    const path = current?.filePath || this.task.filePath
+    if (!path) return
+    this.host.close()
+    await this.plugin.openAsMarkdown(path)
+  }
+
   private openOverflowMenu(anchorEl: HTMLElement): void {
     const menu = new Menu()
     if (this.task.filePath) {
@@ -358,12 +367,7 @@ export class TaskEditor {
         item
           .setTitle(t('taskEditor.openAsNote'))
           .setIcon('file-text')
-          .onClick(safeAsync(async () => {
-            if (!(await this.flush())) return
-            const current = flattenTasks(this.project.tasks).find(({ task }) => task.id === this.task.id)?.task
-            this.host.close()
-            await this.plugin.openAsMarkdown(current?.filePath || filePath)
-          }))
+          .onClick(safeAsync(() => this.openTaskMarkdown()))
       )
       menu.addSeparator()
     }
@@ -460,6 +464,11 @@ export class TaskEditor {
     }
 
     if (!this.isNew && !this.host.nativeBody) {
+      if (this.task.filePath && this.host.surface === 'modal') {
+        const note = new ExtraButtonComponent(header).setIcon('file-text').setTooltip(t('taskEditor.openAsNote'))
+        note.extraSettingsEl.addClass('pm-te-header-btn', 'pm-open-markdown')
+        note.onClick(safeAsync(() => this.openTaskMarkdown()))
+      }
       const moreBtn = new ExtraButtonComponent(header)
         .setIcon('more-horizontal')
         .setTooltip(t('taskEditor.moreActions'))

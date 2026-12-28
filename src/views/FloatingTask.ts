@@ -17,7 +17,7 @@ export class FloatingTask {
   private animation?: Animation
   private closing = false
 
-  static open(app: App, owner: HTMLElement, leaf: WorkspaceLeaf, close: () => void) {
+  static open(app: App, owner: HTMLElement, leaf: WorkspaceLeaf, close: (action?: 'markdown') => void) {
     // A fresh leaf is not attached until the file opens. Its tab group already
     // exists, so position that first to keep the table at its original width.
     const parent = leaf.parent as { containerEl?: HTMLElement }
@@ -28,7 +28,7 @@ export class FloatingTask {
     return new FloatingTask(app, owner, group, close)
   }
 
-  private constructor(app: App, private owner: HTMLElement, private group: HTMLElement, close: () => void) {
+  private constructor(app: App, private owner: HTMLElement, private group: HTMLElement, close: (action?: 'markdown') => void) {
     const stored = app.loadLocalStorage(widthKey)
     this.ratio = typeof stored === 'number' && stored >= .25 && stored <= .95 ? stored : .66
     group.addClass('pm-float-group')
@@ -36,9 +36,12 @@ export class FloatingTask {
     group.prepend(bar)
     setIcon(bar.createSpan('pm-float-icon'), 'folder')
     this.title = bar.createSpan('pm-float-path')
+    const note = bar.createEl('button', { cls: 'pm-open-markdown', attr: { 'aria-label': t('taskEditor.openAsNote') } })
+    setIcon(note, 'file-text')
+    note.onclick = () => close('markdown')
     const exit = bar.createEl('button', { attr: { 'aria-label': t('common.close') } })
     setIcon(exit, 'x')
-    exit.onclick = close
+    exit.onclick = () => close()
     const grip = this.grip = group.createDiv({ cls: 'pm-float-grip', attr: {
       role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': t('taskEditor.resizePanel')
     } })

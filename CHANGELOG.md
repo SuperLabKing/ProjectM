@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.35] - 2026-12-28
+
+- Restore the Open as note shortcut in the floating task header and task modal.
+- Save pending edits before opening the original Markdown note in a new tab.
+
 ## [0.0.34] - 2026-12-27
 
 - Defer automatic experiment numbering to Header Enhancer when enabled for the current document.

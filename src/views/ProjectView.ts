@@ -2054,7 +2054,7 @@ export class ProjectView extends ItemView {
       if (!reuse || !floating) this.dropFloat()
       const target = reuse ? owned.leaf : workspace.createLeafBySplit(this.leaf, 'vertical')
       if (floating && (!reuse || !current?.pinned) && !this.floating) {
-        this.floating = FloatingTask.open(this.app, this.containerEl, target, () => this.closeNativeTaskDetails())
+        this.floating = FloatingTask.open(this.app, this.containerEl, target, action => this.closeNativeTaskDetails(action))
       }
       if (!reuse || owned.file !== file || ((afterInsert || experimentId) && current?.state?.mode !== 'source')) {
         await this.plugin.openAsMarkdown(file.path, target, { active: false, state: { mode: 'source' } })
@@ -2067,7 +2067,7 @@ export class ProjectView extends ItemView {
         this.mountNativeTaskProperties(target.view, file, project, task, onSave)
       }
       if (floating && !this.floating && !target.getViewState().pinned)
-        this.floating = FloatingTask.open(this.app, this.containerEl, target, () => this.closeNativeTaskDetails())
+        this.floating = FloatingTask.open(this.app, this.containerEl, target, action => this.closeNativeTaskDetails(action))
       if (this.floating && !this.floating.update(target.view.containerEl,
         [...this.plugin.index.ancestorRefs(project.filePath).map(ref => ref.title), project.title], project.icon)) this.dropFloat()
       workspace.setActiveLeaf(target, { focus: true })
@@ -2132,7 +2132,7 @@ export class ProjectView extends ItemView {
           return data.slice(getFrontMatterInfo(data).contentStart)
         }
       },
-      close: () => this.closeNativeTaskDetails(true)
+      close: () => this.closeNativeTaskDetails('closePinned')
     })
     this.nativeTaskProperties = { mount, view, file, editor }
     editor.mount(mount)
@@ -2160,11 +2160,13 @@ export class ProjectView extends ItemView {
   }
 
   private closeOwnedFloat() {
-    if (this.floating) this.closeNativeTaskDetails(false, true)
+    if (this.floating) this.closeNativeTaskDetails('teardown')
     return this.nativeTaskOpen
   }
 
-  private closeNativeTaskDetails(closePinned = false, teardown = false): void {
+  private closeNativeTaskDetails(action?: 'closePinned' | 'teardown' | 'markdown'): void {
+    const closePinned = action === 'closePinned'
+    const teardown = action === 'teardown'
     const request = ++this.nativeTaskRequest
     this.nativeTaskOpen = this.nativeTaskOpen.then(async () => {
       if (request !== this.nativeTaskRequest) return
@@ -2173,6 +2175,7 @@ export class ProjectView extends ItemView {
       const state = native.leaf.getViewState()
       if (state.state?.file !== native.file.path || (state.pinned && !closePinned)) return
       if (teardown && !this.floating) return
+      if (action === 'markdown' && native.leaf.view instanceof MarkdownView) await native.leaf.view.save()
       if (!teardown) await this.floating?.leave()
       if (request !== this.nativeTaskRequest || native.leaf.getViewState().state?.file !== native.file.path ||
         (native.leaf.getViewState().pinned && !closePinned)) return
@@ -2183,6 +2186,10 @@ export class ProjectView extends ItemView {
       this.dropFloat()
       native.leaf.detach()
       if (this.subview instanceof TableView) this.subview.clearTaskHighlight()
+      if (action === 'markdown') {
+        this.app.workspace.setActiveLeaf(this.leaf, { focus: false })
+        await this.plugin.openAsMarkdown(native.file.path)
+      }
     }).catch((error: unknown) => {
       console.error('[PM] Could not close native task editor', error)
       new Notice(t('common.somethingWentWrong'))
