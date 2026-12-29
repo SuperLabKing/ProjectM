@@ -7,12 +7,14 @@ import {
   type KeymapEventHandler,
   Menu,
   MarkdownRenderer,
+  type MarkdownView,
   Notice,
   type Scope,
   setIcon,
   setTooltip
 } from 'obsidian'
 import { experimentSections, type ExperimentSection } from '../experimentSections'
+import { mountFloatingOutline } from '../views/FloatingOutline'
 import { timelineChecklist } from '../views/gantt/timelineDates'
 import { checklistHistoryEvents, workHistoryKinds } from '../views/gantt/workHistory'
 import type PMPlugin from '#main'
@@ -44,7 +46,7 @@ export interface TaskEditorHost {
   close: () => void
   renderHeaderActions?: (header: HTMLElement) => void
   /** Native MarkdownView owns the body when this host is present. */
-  nativeBody?: { addExperiment: () => Promise<void>; jump: (id: string) => void; save: () => Promise<void>; read: () => string; syncPurposes: (sections: ExperimentSection[]) => void }
+  nativeBody?: { view: MarkdownView; addExperiment: () => Promise<void>; jump: (id: string) => void; save: () => Promise<void>; read: () => string; syncPurposes: (sections: ExperimentSection[]) => void }
   /** Keymap scope the save shortcut is registered on. */
   scope: Scope
 }
@@ -70,6 +72,7 @@ export class TaskEditor {
   private descResizeObserver: ResizeObserver | null = null
   private morePropertiesOpen = false
   private floatExpanded = false
+  private disposeFloatProps?: () => void
   private shownExtras = new Set<string>()
   private saveKeyHandler: KeymapEventHandler | null = null
   private containerEl: HTMLElement | null = null
@@ -193,6 +196,7 @@ export class TaskEditor {
   }
 
   handleClose(): void {
+    this.disposeFloatProps?.()
     this.disposeExperiments?.()
     window.clearTimeout(this.autoSaveTimer)
     window.clearTimeout(this.workTimeTimer)
@@ -426,6 +430,7 @@ export class TaskEditor {
   }
 
   private render(): void {
+    this.disposeFloatProps?.()
     const contentEl = this.containerEl
     if (!contentEl) return
     if (this.descriptionDirty) {
@@ -570,17 +575,57 @@ export class TaskEditor {
     })
     refreshWorkTime()
     if (floating) {
+      const essential = props.querySelector<HTMLElement>('.pm-prop-grid--essential')!
+      const status = essential.querySelector<HTMLElement>('.pm-field-status')!
+      titleInput.after(status)
+      status.querySelector('button')?.setAttribute('aria-label', t('taskForm.status') + ' ' + status.querySelector('.pm-prop-inline-label')?.textContent)
+      props.addClass('pm-brief')
+      const timerIcon = workTime.parentElement?.querySelector<HTMLElement>('.pm-prop-label-icon')
+      if (timerIcon) setIcon(timerIcon, 'timer')
+      const panel = contentEl.createDiv('pm-float-fields')
+      const grid = moreProperties.querySelector<HTMLElement>('.pm-prop-grid')!
+      grid.prepend(...essential.querySelectorAll('.pm-prop-row:not(.pm-brief-field)'))
+      panel.append(moreProperties)
       const toggle = titleWrap.createEl('button', { cls: 'pm-float-toggle', attr: { type: 'button' } })
       setIcon(toggle.createSpan(), 'sliders-horizontal')
       toggle.createSpan({ text: t('overview.properties') })
       const arrow = toggle.createSpan()
+      const position = () => {
+        if (!this.floatExpanded || !toggle.isConnected) return
+        const rect = toggle.getBoundingClientRect()
+        const bounds = contentEl.getBoundingClientRect()
+        const bottom = contentEl.closest('.pm-float-group')!.getBoundingClientRect().bottom
+        panel.style.top = rect.bottom - bounds.top + 6 + 'px'
+        panel.style.right = bounds.right - rect.right + 'px'
+        panel.style.maxHeight = Math.max(0, bottom - rect.bottom - 18) + 'px'
+      }
       const display = () => {
         toggle.setAttribute('aria-expanded', String(this.floatExpanded))
         setIcon(arrow, this.floatExpanded ? 'chevron-up' : 'chevron-down')
-        props.toggleClass('pm-brief', !this.floatExpanded)
+        panel.hidden = !this.floatExpanded
         moreProperties.open = this.floatExpanded
+        position()
       }
-      toggle.onclick = () => { this.floatExpanded = !this.floatExpanded; display() }
+      toggle.onclick = event => {
+        event.stopPropagation()
+        this.floatExpanded = !this.floatExpanded
+        display()
+      }
+      const outside = (event: PointerEvent) => {
+        if (!this.floatExpanded || event.composedPath().includes(panel) || event.composedPath().includes(toggle)) return
+        if ((event.target as Element).closest('.pm-pop,.menu,.suggestion-container,.modal-container')) return
+        this.floatExpanded = false
+        display()
+      }
+      const doc = contentEl.ownerDocument
+      doc.addEventListener('pointerdown', outside, true)
+      const observer = new ResizeObserver(position)
+      observer.observe(titleWrap)
+      observer.observe(contentEl.closest('.pm-float-group')!)
+      this.disposeFloatProps = () => {
+        observer.disconnect()
+        doc.removeEventListener('pointerdown', outside, true)
+      }
       display()
     }
 
@@ -620,29 +665,32 @@ export class TaskEditor {
     }
 
     this.disposeExperiments?.()
-    const nav = body.createEl('details', { cls: 'pm-experiment-nav' })
-    if (this.host.nativeBody) body.after(nav)
-    const summary = nav.createEl('summary')
-    if (floating) setIcon(summary.createSpan('pm-outline-icon'), 'list-tree')
-    setIcon(summary.createSpan('pm-exp-nav-chevron'), 'chevron-right')
-    const navTitle = summary.createSpan('pm-exp-nav-title')
-    const totals = summary.createSpan('pm-exp-nav-stats')
-    const rows = nav.createDiv()
     const native = this.host.nativeBody
+    const outline = floating && native ? mountFloatingOutline(native.view) : undefined
+    const nav = outline ? undefined : body.createEl('details', { cls: 'pm-experiment-nav' })
+    if (native && nav) body.after(nav)
+    const summary = nav?.createEl('summary')
+    if (summary) setIcon(summary.createSpan('pm-exp-nav-chevron'), 'chevron-right')
+    const navTitle = summary?.createSpan('pm-exp-nav-title')
+    const totals = summary?.createSpan('pm-exp-nav-stats')
+    const rows = nav?.createDiv()
     const outlineLabel = t(floating ? 'workHistory.subtask' : 'workHistory.experiment')
-    if (floating) summary.appendChild(summary.querySelector('.pm-exp-nav-chevron')!)
     if (native) {
-      const add = summary.createEl('button', { cls: 'pm-exp-add', attr: { type: 'button' } })
+      const add = (summary ?? titleWrap).createEl('button', { cls: 'pm-exp-add', attr: { type: 'button' } })
+      if (outline) {
+        titleWrap.querySelector('.pm-float-toggle')?.before(add)
+        add.setAttribute('aria-label', t('taskMenu.addSubtask'))
+      }
       setIcon(add.createSpan(), 'plus')
       add.createSpan({ text: t(floating ? 'taskMenu.addSubtask' : 'workHistory.addExperiment') })
       add.onclick = async event => {
         event.preventDefault()
         event.stopPropagation()
-        nav.open = false
+        if (nav) nav.open = false
         add.disabled = true
         try {
           await native.addExperiment()
-          if (nav.isConnected) refresh()
+          if (add.isConnected) refresh()
         } catch (error) {
           console.error('[PM] Add experiment', error)
           new Notice(t('common.somethingWentWrong'))
@@ -658,12 +706,14 @@ export class TaskEditor {
       const old = previous
       const sync = !old || old.length !== sections.length ||
         sections.some((s, i) => s.id !== old[i].id || s.purpose !== old[i].purpose)
-      if (!sync && sections.every((s, i) => s.markdown === old[i].markdown)) return
+      if (!sync && sections.every((s, i) => s.line === old[i].line && s.markdown === old[i].markdown)) return
+      previous = sections
+      if (sync) native?.syncPurposes(sections)
+      if (outline) return outline.update(sections)
+      if (!nav || !rows || !navTitle || !totals) return
       const all = sections.map((s, i) => old?.[i]?.markdown === s.markdown
         ? records[i] : checklistHistoryEvents(timelineChecklist(s.markdown), []))
-      previous = sections
       records = all
-      if (sync) native?.syncPurposes(sections)
       nav.hidden = !native && !sections.length
       nav.toggleClass('is-empty', !sections.length)
       rows.empty()
@@ -679,21 +729,12 @@ export class TaskEditor {
         return [t('workHistory.recordTotal', { count: records.length }), ...Array.from(counts, ([kind, count]) => t(workHistoryKinds[kind].label) + ' ' + count)].join(' · ')
       }
       navTitle.setText(outlineLabel + ' ' + sections.length)
-      if (!floating) totals.setText(stats(all.flat()))
+      totals.setText(stats(all.flat()))
       sections.forEach(({ title, id, purpose }, i) => {
         const button = rows.createEl('button', { attr: { type: 'button' } })
         if (purpose) setTooltip(button, purpose)
         button.createSpan({ text: title })
-        if (floating) {
-          const range = button.createSpan('pm-outline-range')
-          const days = all[i].flatMap(r => r.firstStart ? [r.firstStart.day, r.day] : [r.day]).sort()
-          if (days.length) {
-            const first = days[0], last = days[days.length - 1]
-            const format = (day: string) => day.slice(first.slice(0, 4) === last.slice(0, 4) ? 5 : 0).replaceAll('-', '/')
-            setIcon(range.createSpan(), 'calendar-days')
-            range.createSpan({ text: first === last ? format(first) : format(first) + ' – ' + format(last) })
-          } else range.setText('—')
-        } else button.createSpan({ text: stats(all[i]) })
+        button.createSpan({ text: stats(all[i]) })
         button.onclick = () => {
           nav.open = false
           if (native) return native.jump(id)
@@ -715,10 +756,11 @@ export class TaskEditor {
     const listener = native && this.app.workspace.on('editor-change', (_, info) => {
       if (info.file?.path === this.task.filePath) schedule()
     })
-    const dismiss = (e: Event) => { if (nav.open && !e.composedPath().includes(nav)) nav.open = false }
-    if (floating) nav.ownerDocument.addEventListener('pointerdown', dismiss, true)
+    const dismiss = (e: Event) => { if (nav?.open && !e.composedPath().includes(nav)) nav.open = false }
+    if (floating && nav) nav.ownerDocument.addEventListener('pointerdown', dismiss, true)
     this.disposeExperiments = () => {
-      if (floating) nav.ownerDocument.removeEventListener('pointerdown', dismiss, true)
+      outline?.destroy()
+      if (floating && nav) nav.ownerDocument.removeEventListener('pointerdown', dismiss, true)
       window.clearTimeout(timer)
       if (listener) this.app.workspace.offref(listener)
     }

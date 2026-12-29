@@ -157,7 +157,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       return cell
     },
     'circle-dot'
-  ).addClass('pm-brief-field')
+  ).addClass('pm-field-status')
 
   renderPropRow(
     essential,
@@ -201,7 +201,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       return cell
     },
     'calendar-clock'
-  ).addClass('pm-brief-field')
+  ).addClasses(['pm-brief-field', 'pm-field-due'])
 
   // Milestones reserve the Start cell only in the expanded property grid.
   if (task.type !== 'milestone') {

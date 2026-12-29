@@ -2113,6 +2113,7 @@ export class ProjectView extends ItemView {
       surface: 'panel',
       scope: this.keyScope,
       nativeBody: {
+        view,
         addExperiment: async () => {
           if (!sameFile() || view.getMode() !== 'source' || !this.app.metadataCache.getFileCache(file)?.frontmatter?.['pm-task']) {
             new Notice(t('workHistory.invalidExperiment'))

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.36] - 2026-12-29
+
+- Navigate subtasks and sections from a floating outline with hover previews, pinning and active heading tracking.
+- Distinguish first- and second-level headings with longer and shorter marks, and move Add subtask beside Properties.
+- Put status next to the task title and open additional properties in a popover without resizing the editor. Remove redundant field icons.
+
 ## [0.0.35] - 2026-12-28
 
 - Restore the Open as note shortcut in the floating task header and task modal.

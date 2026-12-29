@@ -76,6 +76,14 @@ export class FloatingTask {
       app.saveLocalStorage(widthKey, this.ratio)
     }
     group.addEventListener('keydown', e => {
+      const properties = group.querySelector<HTMLButtonElement>('.pm-float-toggle[aria-expanded="true"]')
+      if (e.key === 'Escape' && properties && !e.isComposing) {
+        if (group.ownerDocument.querySelector('.pm-pop,.menu,.suggestion-container,.modal-container')) return
+        properties.click()
+        properties.focus()
+        e.preventDefault()
+        return
+      }
       if (e.key === 'Escape' && group.querySelector('.pm-experiment-nav[open]')) {
         group.querySelector('details.pm-experiment-nav')?.removeAttribute('open')
         e.preventDefault()
