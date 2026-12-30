@@ -1,25 +1,15 @@
 import { MarkdownView } from 'obsidian'
 import type PMPlugin from '#main'
-import { Temporal, findTaskById, t, type Task } from '@dotpm/core'
+import { findTaskById, t, type Task } from '@dotpm/core'
 import { changeReminderChecklistState } from '../editing/enhancements.cjs'
 import { agendaDate, replaceChecklistPlan, type AgendaDate, type AgendaItem } from '../views/agendaEntries'
-import type { ReminderSlot } from './timedReminderSchedule'
+import { shiftedReminderPlan, type ReminderSlot } from './timedReminderSchedule'
 
 export type ReminderAction = 'start' | 'done' | 'cancel' | 'postpone'
 type Target = AgendaItem & { reminderId: string }
 
 function dateText(date?: AgendaDate): string {
   return date ? date.day + (date.time ? ' ' + date.time : '') : ''
-}
-
-export function shiftedReminderPlan(item: AgendaItem, phase: ReminderSlot['phase'], minutes: number) {
-  const shift = (date?: AgendaDate): AgendaDate | undefined => {
-    if (!date?.time) return date
-    const next = Temporal.PlainDateTime.from(date.day + 'T' + date.time).add({ minutes })
-    return { day: next.toPlainDate().toString(), time: next.toPlainTime().toString({ smallestUnit: 'minute' }) }
-  }
-  const endOnly = phase === 'end' && item.statusTone === 'active'
-  return { start: endOnly ? item.start : shift(item.start), due: shift(item.due) }
 }
 
 export async function applyReminderAction(
@@ -40,7 +30,7 @@ export async function applyReminderAction(
         (task.status === 'in-progress') !== (item.statusTone === 'active')) throw stale()
     const patch: Partial<Task> = {}
     if (action === 'postpone') {
-      const plan = shiftedReminderPlan(item, phase, minutes)
+      const plan = shiftedReminderPlan(item, phase, minutes, now)
       if (dateText(plan.start) !== dateText(item.start)) patch.start = dateText(plan.start)
       if (dateText(plan.due) !== dateText(item.due)) patch.due = dateText(plan.due)
     } else if (action === 'start') {
@@ -66,7 +56,7 @@ export async function applyReminderAction(
     if (action !== 'postpone') {
       return changeReminderChecklistState(source, target.line, action, now, vault)
     }
-    const plan = shiftedReminderPlan(target, phase, minutes)
+    const plan = shiftedReminderPlan(target, phase, minutes, now)
     lines[target.line] = replaceChecklistPlan(target.text, plan.start, plan.due)
     return lines.join(source.includes('\r\n') ? '\r\n' : '\n')
   }

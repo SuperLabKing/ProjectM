@@ -18,3 +18,8 @@ export function checklistWorkTime(description: string, vault: Vault): { minutes:
 export function changeReminderChecklistState(
   source: string, lineNumber: number, next: 'start' | 'done' | 'cancel', now: number, vault: Vault
 ): string
+
+export function normalizePickerInput(source: string): string
+export function parsePickerInput(source: string, anchor: Date, selectedDate: Date):
+  | { error: string }
+  | { start: Date; end: Date | null; withTime: boolean; deadline: boolean; duration: number }

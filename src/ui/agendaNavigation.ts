@@ -1,4 +1,4 @@
-import { delayOptions, snoozeDurationLabel } from '../components/snoozeDuration'
+
 import { MarkdownView } from 'obsidian'
 import type PMPlugin from '#main'
 import { t } from '@dotpm/core'
@@ -9,7 +9,7 @@ import type { WindowSource } from './agendaWindowCapture'
 import { AgendaFloatWindow, watchAgendaFocus } from './agendaFloatWindow'
 import { glassProperties, glassValue } from './agendaGlass'
 import { AgendaRefraction } from './agendaRefraction'
-import { createAgendaNoticeCard, createAgendaStackControls, showDelayChoices, type DelayAction, type DelayChoice, type AgendaCardDetails } from './agendaNoticeCard'
+import { createAgendaNoticeCard, createAgendaStackControls, showDelayChoices, type DelayAction, type AgendaCardDetails } from './agendaNoticeCard'
 
 type AgendaTarget = Pick<AgendaItem, 'path' | 'line' | 'reminderId'>
 
@@ -52,12 +52,12 @@ export async function openAgendaItem(
 const POSITION_KEY = 'dotpm-agenda-notice-position'
 type NoticePosition = { x: number; y: number }
 type NoticeActions = {
-  open: () => void; snoozeChoices: DelayChoice[]; snooze: (minutes?: number) => void; confirm: () => void
-  postpone?: (minutes?: number) => void; cancel?: () => void; details?: AgendaCardDetails
+  open: () => void; confirm: () => void
+  postpone?: (minutes?: number, now?: number) => void; cancel?: () => void; details?: AgendaCardDetails
 }
 type ScheduleActions = {
   key: string; details: AgendaCardDetails
-  confirm: () => Promise<void>; postpone: (minutes?: number) => Promise<void>; cancel: () => Promise<void>
+  confirm: () => Promise<void>; postpone: (minutes?: number, now?: number) => Promise<void>; cancel: () => Promise<void>
 }
 
 export class AgendaNotices {
@@ -141,7 +141,7 @@ export class AgendaNotices {
     this.refractions.delete(card)
   }
 
-  show(item: AgendaTarget, message: string, snoozeLabel: string, onSnooze: (minutes?: number) => void, schedule?: ScheduleActions): void {
+  show(item: AgendaTarget, message: string, schedule?: ScheduleActions): void {
     this.stopWatchingFocus ??= watchAgendaFocus((focusedId) => {
       if (
         focusedId !== undefined &&
@@ -166,19 +166,12 @@ export class AgendaNotices {
     const actions: NoticeActions = {
       open: safeAsync(() => openAgendaItem(this.plugin, item)),
       confirm: schedule ? apply(schedule.confirm) : () => this.dismissNotices([id]),
-      postpone: schedule && ((minutes) => apply(() => schedule.postpone(minutes))()),
+      postpone: schedule && ((minutes, now) => apply(() => schedule.postpone(minutes, now))()),
       cancel: schedule && apply(schedule.cancel),
-      details: schedule?.details,
-      snoozeChoices: delayOptions(this.plugin.settings, 'snooze').choices.map(minutes => ({ minutes, label: snoozeDurationLabel(minutes) })),
-      snooze: (minutes) => {
-        if (!processing && this.pending.has(id)) {
-          this.dismissNotices([id])
-          onSnooze(minutes)
-        }
-      }
+      details: schedule?.details
     }
-    const id = this.floating.show({ message, snoozeLabel, ...actions })
-    this.pending.set(id, this.present(this.mainDocument, message, snoozeLabel, actions, id) ?? (() => {}))
+    const id = this.floating.show({ message, ...actions })
+    this.pending.set(id, this.present(this.mainDocument, message, actions, id) ?? (() => {}))
     if (schedule) this.scheduled.set(id, schedule.key)
     this.syncStack()
   }
@@ -349,24 +342,22 @@ export class AgendaNotices {
 
   private previewActions(details: AgendaCardDetails, dismiss: () => void): NoticeActions {
     return {
-      details, open: dismiss, confirm: dismiss, snooze: dismiss, postpone: dismiss, cancel: dismiss,
-      snoozeChoices: delayOptions(this.plugin.settings, 'snooze').choices.map(minutes => ({ minutes, label: snoozeDurationLabel(minutes) }))
+      details, open: dismiss, confirm: dismiss, postpone: dismiss, cancel: dismiss
     }
   }
 
-  preview(doc: Document, snoozeLabel: string, details: AgendaCardDetails): void {
+  preview(doc: Document, details: AgendaCardDetails): void {
     this.previews.get(doc)?.()
     const actions = this.previewActions(details, () => this.previews.get(doc)?.())
-    this.present(doc, t('agenda.previewMessage'), snoozeLabel, actions)
+    this.present(doc, t('agenda.previewMessage'), actions)
   }
 
-  previewDesktop(snoozeLabel: string, details: AgendaCardDetails): void {
+  previewDesktop(details: AgendaCardDetails): void {
     this.desktopPreview?.clear()
     const preview = new AgendaFloatWindow(this.plugin, this.plugin.settings.agendaNoticeEdge ?? 'side')
     this.desktopPreview = preview
     const id = preview.show({
       message: t('agenda.previewMessage'),
-      snoozeLabel,
       ...this.previewActions(details, () => preview.remove(id)),
       fallback: () => this.plugin.showNotice(t('agenda.desktopPreviewUnavailable'))
     })
@@ -441,7 +432,6 @@ export class AgendaNotices {
   private present(
     doc: Document,
     message: string,
-    snoozeLabel: string,
     actions?: NoticeActions,
     id?: number
   ): (() => void) | undefined {
@@ -455,10 +445,8 @@ export class AgendaNotices {
     }
     const host = stack
     this.applyStyle(host)
-    const { card, header, open, snooze, confirm, postpone, cancel, cancelPrompt, back } = createAgendaNoticeCard(doc, {
+    const { card, header, open, confirm, postpone, cancel, cancelPrompt, back } = createAgendaNoticeCard(doc, {
       message,
-      snoozeLabel,
-      snoozeChoices: actions?.snoozeChoices,
       preview: id === undefined,
       details: actions?.details
     })
@@ -467,22 +455,46 @@ export class AgendaNotices {
     else host.append(card)
     this.applyCardStyle(card)
     this.attachDrag(header, host)
-    if (actions && snooze) {
+    if (actions) {
       open?.addEventListener('click', actions.open)
-      snooze.addEventListener('click', () => actions.snooze())
       postpone?.addEventListener('click', () => actions.postpone?.())
       const expand = (kind?: DelayAction) => {
         const top = host.getBoundingClientRect().top
-        showDelayChoices(card, kind, kind === 'snooze' ? actions.snoozeChoices : actions.details?.shiftChoices)
+        showDelayChoices(card, kind, actions.details?.shiftChoices)
+        const input = card.querySelector<HTMLInputElement>('.pm-shift-custom input')
+        if (input && actions.details) {
+          const output = card.querySelector('output')!
+          const button = card.querySelector<HTMLButtonElement>('.pm-shift-custom button')!
+          const update = () => {
+            const plan = actions.details!.customShift(input.value)
+            button.disabled = !plan
+            output.textContent = plan?.result ?? (input.value.trim() ? t('agenda.shiftInvalid') : '')
+            input.setAttribute('aria-invalid', String(!plan && !!input.value.trim()))
+            return plan
+          }
+          const submit = () => {
+            const previous = output.textContent
+            const plan = update()
+            if (plan && previous === plan.result) actions.postpone?.(plan.minutes, plan.now)
+          }
+          input.oninput = update
+          input.onkeydown = event => {
+            if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return
+            event.preventDefault()
+            event.stopPropagation()
+            if (!event.repeat) submit()
+          }
+          button.onclick = submit
+          input.focus({ preventScroll: true })
+        }
         this.fitExpandedStack(host, top)
       }
       for (const arrow of card.querySelectorAll<HTMLButtonElement>('.pm-delay-arrow')) {
-        arrow.onclick = () => expand(arrow.getAttribute('aria-expanded') === 'true' ? undefined :
-          arrow.dataset.delay === 'snooze' ? 'snooze' : 'postpone')
+        arrow.onclick = () => expand(arrow.getAttribute('aria-expanded') === 'true' ? undefined : 'postpone')
       }
       card.addEventListener('click', event => {
         const option = (event.target as Element).closest<HTMLButtonElement>('.pm-delay-option')
-        if (option) actions[option.dataset.delay === 'snooze' ? 'snooze' : 'postpone']?.(Number(option.dataset.minutes))
+        if (option) actions.postpone?.(Number(option.dataset.minutes))
       })
       card.addEventListener('keydown', event => {
         const arrow = card.querySelector<HTMLButtonElement>('.pm-delay-arrow[aria-expanded=true]')

@@ -433,9 +433,9 @@ export class PMSettingTab extends PluginSettingTab {
                 })
               }
             },
-            ...(['snooze', 'postpone', 'extend'] as const).map(kind => ({
+            ...(['postpone', 'extend'] as const).map(kind => ({
               name: t(`settings.delay.${kind}`),
-              desc: kind === 'snooze' ? t('settings.delay.help') : '',
+              desc: kind === 'postpone' ? t('settings.delay.help') : '',
               aliases: ['notifications', kind],
               render: (setting: Setting) => this.renderDelaySetting(setting, kind)
             }))

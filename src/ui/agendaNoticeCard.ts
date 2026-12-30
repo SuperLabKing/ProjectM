@@ -3,7 +3,7 @@ import { t } from '@dotpm/core'
 
 export type DelayChoice = { minutes: number; label: string; result?: string }
 
-export type DelayAction = 'snooze' | 'postpone'
+export type DelayAction = 'postpone'
 
 function addChoices(button: HTMLButtonElement, action: DelayAction, choices?: DelayChoice[]) {
   if (!choices?.length) return
@@ -22,23 +22,32 @@ export function showDelayChoices(card: HTMLElement, action: DelayAction | undefi
     arrow.setAttribute('aria-expanded', String(arrow.dataset.delay === action))
   if (!action || !choices?.length) return
   const panel = card.createDiv('pm-delay-options')
-  const now = new Date()
+  const custom = panel.createDiv('pm-shift-custom')
+  custom.createEl('input', { attr: {
+    type: 'text', maxlength: '64', autocomplete: 'off', placeholder: t('agenda.shiftHint'),
+    'aria-label': t('agenda.shiftInput')
+  } })
+  custom.createEl('button', { text: t('agenda.postponeShort'), attr: { type: 'button' } }).disabled = true
+  custom.createEl('output', { attr: { 'aria-live': 'polite' } })
+  const list = panel.createDiv('pm-shift-list')
   for (const { minutes, label, result } of choices) {
-    const option = panel.createEl('button', { cls: 'pm-delay-option', attr: {
+    const option = list.createEl('button', { cls: 'pm-delay-option', attr: {
       type: 'button', 'data-delay': action, 'data-minutes': String(minutes)
     } })
     option.createSpan({ text: label })
-    let time = result
-    if (action === 'snooze') {
-      const when = new Date(now.getTime() + minutes * 60000)
-      const day = when.getDate() === now.getDate() ? '' : (when.getMonth() + 1) + '/' + when.getDate() + ' '
-      time = day + when.toTimeString().slice(0, 5)
-    }
-    option.createSpan({ cls: 'pm-delay-result', text: time })
+    option.createSpan({ cls: 'pm-delay-result', text: result })
   }
 }
 
-export type AgendaCardDetails = { primaryLabel: string; phaseLabel: string; planLabel: string; postponeLabel: string; shiftLabel?: string; shiftChoices?: DelayChoice[] }
+export type AgendaCardDetails = {
+  customShift: (input: string) => { minutes: number; now: number; result: string } | undefined
+  primaryLabel: string
+  phaseLabel: string
+  planLabel: string
+  postponeLabel: string
+  shiftLabel?: string
+  shiftChoices?: DelayChoice[]
+}
 
 export function createAgendaStackControls(doc: Document, count: number, expanded: boolean) {
   const bar = doc.createElement('div')
@@ -59,9 +68,9 @@ export function createAgendaStackControls(doc: Document, count: number, expanded
 
 export function createAgendaNoticeCard(
   doc: Document,
-  options: { expandedDelay?: DelayAction; message: string; snoozeLabel?: string; snoozeChoices?: DelayChoice[]; preview?: boolean; details?: AgendaCardDetails }
+  options: { expandedDelay?: DelayAction; message: string; preview?: boolean; details?: AgendaCardDetails }
 ) {
-  const { message, snoozeLabel, preview, details } = options
+  const { message, preview, details } = options
   const card = doc.createElementNS('http://www.w3.org/1999/xhtml', 'div')
   card.className = 'pm-agenda-notice'
   if (preview) card.dataset.preview = 'true'
@@ -85,11 +94,6 @@ export function createAgendaNoticeCard(
       })
   if (preview) content.createSpan({ cls: 'pm-agenda-notice-action', text: message })
   if (details) content.createDiv({ cls: 'pm-agenda-notice-plan', text: details.planLabel })
-  const snooze = preview && !details
-    ? undefined
-    : footer.createEl('button', { cls: 'pm-agenda-notice-snooze', text: snoozeLabel, attr: { type: 'button' } })
-  if (!snooze && snoozeLabel) footer.createSpan({ cls: 'pm-agenda-notice-snooze', text: snoozeLabel })
-  if (snooze) addChoices(snooze, 'snooze', options.snoozeChoices)
   const confirm = (details ? row : footer).createEl('button', {
     cls: 'pm-agenda-notice-confirm',
     text: details?.primaryLabel ?? t('agenda.confirmReminder'),
@@ -99,11 +103,7 @@ export function createAgendaNoticeCard(
   let cancel: HTMLButtonElement | undefined
   let cancelPrompt: HTMLButtonElement | undefined
   let back: HTMLButtonElement | undefined
-  if (details && snooze) {
-    snooze.empty()
-    setIcon(snooze.createSpan(), 'bell-ring')
-    snooze.createSpan({ text: t('agenda.snoozeShort') })
-    snooze.setAttribute('title', snoozeLabel ?? '')
+  if (details) {
     postpone = footer.createEl('button', {
       cls: 'pm-agenda-notice-postpone', attr: { type: 'button', title: details.postponeLabel }
     })
@@ -125,6 +125,6 @@ export function createAgendaNoticeCard(
     })
   }
   if (options.expandedDelay) showDelayChoices(card, options.expandedDelay,
-    options.expandedDelay === 'snooze' ? options.snoozeChoices : details?.shiftChoices)
-  return { card, header, open, snooze, confirm, postpone, cancel, cancelPrompt, back }
+    details?.shiftChoices)
+  return { card, header, open, confirm, postpone, cancel, cancelPrompt, back }
 }

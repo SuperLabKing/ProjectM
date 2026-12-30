@@ -257,11 +257,51 @@
   gap: 2px;
   padding: 4px;
   min-width: 0;
-  max-height: 192px;
-  overflow: auto;
-  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
   border-radius: 10px;
   background: color-mix(in srgb, var(--text-normal) 4%, transparent);
+}
+.pm-shift-custom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 4px;
+}
+.pm-shift-custom input[type=text] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  color: inherit;
+  background: var(--background-primary, transparent);
+  font: inherit;
+  font-size: var(--font-ui-small, 13px);
+  padding: 6px 8px;
+  border: 1px solid var(--background-modifier-border, #9996);
+  border-radius: 7px;
+}
+.pm-shift-custom input:focus { outline: 1px solid var(--interactive-accent); }
+.pm-agenda-notice .pm-shift-custom button {
+  border: none;
+  border-radius: 7px;
+  padding: 6px 10px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent, white);
+  cursor: pointer;
+}
+.pm-shift-custom button:disabled { opacity: .45; cursor: default; }
+.pm-shift-custom output {
+  grid-column: 1 / -1;
+  min-height: 1.4em;
+  font-size: var(--font-ui-small, 13px);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-accent, inherit);
+}
+.pm-shift-custom input[aria-invalid=true] ~ output { color: var(--text-error, #c44); }
+.pm-shift-list {
+  max-height: 150px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .pm-agenda-notice button.pm-delay-option {
   display: flex;

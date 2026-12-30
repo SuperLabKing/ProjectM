@@ -1,10 +1,10 @@
 import { Platform } from 'obsidian'
-import type { AgendaNoticeEdge } from '@dotpm/core'
+import { t, type AgendaNoticeEdge } from '@dotpm/core'
 import type PMPlugin from '#main'
 import { glassProperties, glassValue } from './agendaGlass'
 import { AgendaWindowCapture, type WindowSource, type WindowFrame } from './agendaWindowCapture'
 import { paintWindowFrameScript, WINDOW_REFRACTION_CSS } from './agendaWindowRefraction'
-import { type DelayAction, type DelayChoice, createAgendaNoticeCard, createAgendaStackControls, type AgendaCardDetails } from './agendaNoticeCard'
+import { type DelayAction, createAgendaNoticeCard, createAgendaStackControls, type AgendaCardDetails } from './agendaNoticeCard'
 
 type Bounds = { x: number; y: number; width: number; height: number }
 type AcrylicWindow = {
@@ -67,12 +67,9 @@ type Desktop = {
 type Reminder = {
   expandedDelay?: DelayAction
   message: string
-  snoozeLabel?: string
   open?: () => void
-  snoozeChoices?: DelayChoice[]
-  snooze?: (minutes?: number) => void
   confirm?: () => void
-  postpone?: (minutes?: number) => void
+  postpone?: (minutes?: number, now?: number) => void
   cancel?: () => void
   details?: AgendaCardDetails
   fallback?: () => void
@@ -508,8 +505,38 @@ export class AgendaFloatWindow {
     return surface
   }
 
+  private async handleCustomShift(id: number, seq: string, submit: boolean): Promise<void> {
+    const surface = this.surface
+    const reminder = this.reminders.get(id)
+    if (!surface || !reminder?.expandedDelay || !reminder.details) return
+    const selector = `[data-notice-id="${id}"] .pm-shift-custom[data-seq="${seq}"]`
+    const input = await surface.webContents.executeJavaScript(
+      `document.querySelector('${selector} input')?.value`
+    )
+    if (typeof input !== 'string' || input.length > 64 || this.surface !== surface ||
+        this.reminders.get(id) !== reminder || !reminder.expandedDelay) return
+    const plan = reminder.details.customShift(input)
+    if (submit && plan) {
+      reminder.postpone?.(plan.minutes, plan.now)
+      return
+    }
+    const text = plan?.result ?? (input.trim() ? t('agenda.shiftInvalid') : '')
+    await surface.webContents.executeJavaScript(`(() => {
+      const field = document.querySelector('${selector}');
+      if (!field) return;
+      field.querySelector('output').textContent = ${JSON.stringify(text)};
+      field.querySelector('button').disabled = ${!plan};
+      field.querySelector('input').setAttribute('aria-invalid', '${!plan && !!input.trim()}');
+    })()`)
+  }
+
   private handleAction(title: string): void {
-    const match = /^pm:(choose-snooze|choose-postpone|open|snooze|confirm|postpone|cancel|toggle-stack|confirm-all):(\d+):\d+(?::(\d+))?$/.exec(title)
+    const custom = /^pm:shift:(\d+):(\d+):([01])$/.exec(title)
+    if (custom) {
+      void this.handleCustomShift(Number(custom[1]), custom[2], custom[3] === '1').catch(() => {})
+      return
+    }
+    const match = /^pm:(choose-postpone|open|confirm|postpone|cancel|toggle-stack|confirm-all):(\d+):\d+(?::(\d+))?$/.exec(title)
     if (!match) return
     const id = Number(match[2])
     if (id === 0) {
@@ -519,8 +546,8 @@ export class AgendaFloatWindow {
     }
     const reminder = this.reminders.get(id)
     if (!reminder) return
-    if (match[1] === 'choose-snooze' || match[1] === 'choose-postpone') {
-      const kind = match[1] === 'choose-snooze' ? 'snooze' : 'postpone'
+    if (match[1] === 'choose-postpone') {
+      const kind = 'postpone'
       reminder.expandedDelay = reminder.expandedDelay === kind ? undefined : kind
       this.refresh()
       return
@@ -532,9 +559,9 @@ export class AgendaFloatWindow {
       reminder.open()
       return
     }
-    if (match[1] === 'snooze' || match[1] === 'postpone') {
+    if (match[1] === 'postpone') {
       const minutes = match[3] ? Number(match[3]) : undefined
-      const choices = match[1] === 'snooze' ? reminder.snoozeChoices : reminder.details?.shiftChoices
+      const choices = reminder.details?.shiftChoices
       if (minutes !== undefined && !choices?.some(choice => choice.minutes === minutes)) return
       reminder[match[1]]?.(minutes)
       return
@@ -700,7 +727,7 @@ export class AgendaFloatWindow {
         html: createAgendaNoticeCard(document, { ...reminder, preview: !!this.previewEdge }).card.outerHTML
       }))
     }
-    // Text stays in the isolated page. Its title only reports a known action and a numeric ID.
+    // Only action names and numeric identifiers go through the desktop title.
     const layout = (await surface.webContents.executeJavaScript(`(async () => {
       const data = ${JSON.stringify(data)};
       const main = document.querySelector('main');
@@ -763,12 +790,29 @@ export class AgendaFloatWindow {
         card.toggleAttribute('data-stack-front', data.collapsed);
         bind(card.querySelector('button.pm-agenda-notice-action'), 'open', item.id);
         const schedule = card.hasAttribute('data-schedule-actions');
-        bind(card.querySelector('button.pm-agenda-notice-snooze'), 'snooze', item.id, schedule);
+
         bind(card.querySelector('button.pm-agenda-notice-confirm'), 'confirm', item.id, schedule);
         bind(card.querySelector('button.pm-agenda-notice-postpone'), 'postpone', item.id, true);
         bind(card.querySelector('button.pm-agenda-notice-cancel'), 'cancel', item.id, true);
         for (const arrow of card.querySelectorAll('.pm-delay-arrow'))
           bind(arrow, 'choose-' + arrow.dataset.delay, item.id, true);
+        const field = card.querySelector('.pm-shift-custom');
+        if (field) {
+          const input = field.querySelector('input');
+          const send = submit => {
+            if (submit && !input.value.trim()) return;
+            window.pmActionSequence = (window.pmActionSequence || 0) + 1;
+            field.dataset.seq = String(window.pmActionSequence);
+            document.title = 'pm:shift:' + item.id + ':' + field.dataset.seq + ':' + Number(submit);
+          };
+          input.oninput = () => send(false);
+          input.onkeydown = e => {
+            if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            if (!e.repeat) send(true);
+          };
+          field.querySelector('button').onclick = () => send(true);
+        }
         for (const option of card.querySelectorAll('.pm-delay-option')) {
           option.onclick = () => {
             window.pmActionSequence = (window.pmActionSequence || 0) + 1;

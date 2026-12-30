@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.37] - 2026-12-30
+
+- Remind ahead of the first start and end, then at the rescheduled time. Only active tasks get end reminders.
+- Replace snooze and separate delay actions with one postponement control, quick durations and custom time input with live preview and Enter to apply.
+- Preserve duration before starting, move only the end during work and calculate overdue shifts from the current minute.
+
 ## [0.0.36] - 2026-12-29
 
 - Navigate subtasks and sections from a floating outline with hover previews, pinning and active heading tracking.

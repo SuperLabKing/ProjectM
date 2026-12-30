@@ -3557,141 +3557,8 @@ function changeReminderChecklistState(source, lineNumber, next, now, vault) {
   return lines.join(newline);
 }
 
-module.exports = { EditingEnhancements, editingDefinitions, checklistWorkTime, changeReminderChecklistState };
-
-// Existing date picker, bundled with plugin-owned startup and cleanup.
-// QuickAdd User Script（Run on startup）
-// 在光标处插入日期，或右键已有日期原位修改。
-async function installDatePicker({ plugin, app, obsidian }) {
-    const { Notice } = obsidian;
-    let disposed = false;
-    let currentPopover = null;
-    window.__dotpmDateUIDispose?.();
-
-    window.__dotpmDateUI_observer?.disconnect();
-    delete window.__dotpmDateUI_observer;
-    if (window.__dotpmDateUI_keydown) document.removeEventListener("keydown", window.__dotpmDateUI_keydown, true);
-    document.querySelectorAll('button[aria-label="插入日期时间"]').forEach((b) => b.remove());
-    document.querySelectorAll(".pm-modal-desc-section").forEach((s) => delete s.dataset.dotpmDateBtn);
-    window.__dotpmDateUI = "v93";
-
-    const CSS = ".dotpm-dm-pop{position:absolute;z-index:calc(var(--layer-modal,50) + 100);background:var(--background-primary);border:1px solid var(--background-modifier-border);border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.16),0 2px 8px rgba(0,0,0,.05);padding:9px 11px;box-sizing:border-box;font-size:12px;display:flex;flex-direction:column;gap:7px;animation:dotpm-in .2s cubic-bezier(.2,.9,.3,1.2) both;transform-origin:100% 100%;}.dotpm-dm-body{display:flex;gap:12px;align-items:flex-start;}.dotpm-dm-cal{user-select:none;width:246px;display:flex;flex-direction:column;gap:3px;}.dotpm-dm-head{display:flex;align-items:center;gap:3px;}.dotpm-dm-month{flex:1;text-align:center;font-size:12.5px;font-weight:600;color:var(--text-normal);letter-spacing:.2px;}button.dotpm-dm-nav{height:22px;width:22px;min-width:22px;padding:0;border:none;background:transparent;color:var(--text-muted);border-radius:6px;cursor:pointer;box-shadow:none;display:flex;align-items:center;justify-content:center;transition:background .12s,color .12s;}button.dotpm-dm-nav:hover{background:var(--background-modifier-hover);color:var(--text-normal);box-shadow:none;}button.dotpm-dm-nav svg{width:15px;height:15px;}.dotpm-dm-week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;color:var(--text-muted);font-size:10.5px;margin-top:2px;font-weight:500;}.dotpm-dm-grid{user-select:none;display:grid;grid-template-columns:repeat(7,1fr);gap:2px;}button.dotpm-dm-day{height:26px;padding:0;border:none;background:transparent;border-radius:7px;font-size:11.5px;color:var(--text-normal);cursor:pointer;box-shadow:none;transition:background .12s,color .12s,transform .06s;font-variant-numeric:tabular-nums;}button.dotpm-dm-day:hover{background:var(--background-modifier-hover);box-shadow:none;transform:scale(1.06);}button.dotpm-dm-day:active{transform:scale(.94);}button.dotpm-dm-day.is-outside{color:var(--text-faint);opacity:.42;}button.dotpm-dm-day.is-today{box-shadow:inset 0 0 0 1px var(--background-modifier-border);}button.dotpm-dm-day.is-selected{background:var(--interactive-accent);color:var(--text-on-accent);font-weight:600;box-shadow:0 2px 8px color-mix(in srgb,var(--interactive-accent) 32%,transparent);animation:dotpm-daypop .24s cubic-bezier(.2,.9,.3,1.4) both;}button.dotpm-dm-day.is-start{box-shadow:inset 0 0 0 1.5px var(--interactive-accent);color:var(--interactive-accent);font-weight:600;background:transparent;animation:dotpm-daypop .24s cubic-bezier(.2,.9,.3,1.4) both;}button.dotpm-dm-day.is-end{background:var(--interactive-accent);color:var(--text-on-accent);font-weight:600;box-shadow:0 2px 8px color-mix(in srgb,var(--interactive-accent) 32%,transparent);animation:dotpm-daypop .24s cubic-bezier(.2,.9,.3,1.4) both;}button.dotpm-dm-day.is-range{background:color-mix(in srgb,var(--interactive-accent) 12%,transparent);color:var(--text-normal);border-radius:0;}button.dotpm-dm-day.is-range:hover{background:color-mix(in srgb,var(--interactive-accent) 20%,transparent);}.dotpm-dm-side{width:252px;display:flex;flex-direction:column;justify-content:space-between;align-self:stretch;}.dotpm-dm-group{display:flex;flex-direction:column;gap:6px;}.dotpm-dm-seg{position:relative;display:flex;gap:2px;background:var(--background-secondary);border-radius:8px;padding:2px;}.dotpm-dm-seg-thumb{position:absolute;top:2px;left:2px;width:calc(50% - 1px);height:24px;border-radius:6px;background:var(--interactive-accent);box-shadow:0 1px 5px color-mix(in srgb,var(--interactive-accent) 42%,transparent);transition:transform .26s cubic-bezier(.2,.9,.3,1.25),background .2s;}.dotpm-dm-seg-thumb.is-pending{background:color-mix(in srgb,var(--interactive-accent) 15%,transparent);box-shadow:none;}button.dotpm-dm-seg-btn{position:relative;z-index:1;flex:1 1 0;height:24px;border:none;background:transparent;color:var(--text-muted);border-radius:6px;font-size:11px;font-weight:500;cursor:pointer;box-shadow:none;transition:color .2s,transform .12s,background .18s cubic-bezier(.2,.9,.3,1.2);display:flex;align-items:center;justify-content:center;}button.dotpm-dm-seg-btn:hover{color:var(--text-normal);box-shadow:none;}button.dotpm-dm-seg-btn:active{transform:scale(.97);}button.dotpm-dm-seg-btn.is-on{background:transparent;color:var(--text-on-accent);box-shadow:none;}button.dotpm-dm-seg-btn.is-pending{color:var(--interactive-accent);}.dotpm-dm-timerow{display:flex;align-items:center;gap:6px;}.dotpm-dm-check{display:flex;align-items:center;gap:4px;color:var(--text-muted);font-size:11px;white-space:nowrap;cursor:pointer;height:24px;}.dotpm-dm-timerow input[data-role=time]{flex:1 1 auto;min-width:0;border:none;background:var(--background-secondary);border-radius:6px;padding:0 6px;height:24px;font-family:inherit;font-size:11px;font-variant-numeric:tabular-nums;color:var(--text-normal);box-shadow:none;}.dotpm-dm-timerow select{flex:0 0 58px;height:24px;border:none;background:var(--background-secondary);border-radius:6px;padding:0 4px;font-family:inherit;font-size:11px;color:var(--text-muted);box-shadow:none;cursor:pointer;font-variant-numeric:tabular-nums;}.dotpm-dm-timerow select:disabled{opacity:.38;cursor:default;}.dotpm-dm-snap{display:flex;align-items:stretch;background:var(--background-secondary);border-radius:6px;overflow:hidden;height:24px;}button.dotpm-dm-snap-main{flex:1 1 auto;border:none;background:transparent;color:var(--text-muted);font-size:10.5px;font-weight:500;cursor:pointer;padding:0 4px;box-shadow:none;transition:background .12s,color .12s;}button.dotpm-dm-snap-main:hover{color:var(--text-normal);background:var(--background-modifier-hover);box-shadow:none;}button.dotpm-dm-snap-step{flex:0 0 auto;border:none;border-left:1px solid var(--background-modifier-border);background:transparent;color:var(--text-faint);font-size:10px;cursor:pointer;padding:0 5px;box-shadow:none;font-family:inherit;font-variant-numeric:tabular-nums;}button.dotpm-dm-snap-step:hover{color:var(--text-normal);background:var(--background-modifier-hover);box-shadow:none;}.dotpm-dm-snap button:disabled{opacity:.38;pointer-events:none;}.dotpm-dm-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;}.dotpm-dm-chips--4{grid-template-columns:repeat(4,1fr);}.dotpm-dm-timesteps{grid-template-columns:repeat(4,1fr);}button.dotpm-dm-chip{height:24px;box-shadow:none;border:none;background:var(--background-secondary);color:var(--text-muted);border-radius:6px;padding:0 2px;font-size:10.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s,transform .06s;animation:dotpm-rise .22s cubic-bezier(.2,.9,.3,1.2) both;}button.dotpm-dm-chip:nth-child(2){animation-delay:.02s}button.dotpm-dm-chip:nth-child(3){animation-delay:.04s}button.dotpm-dm-chip:nth-child(4){animation-delay:.06s}button.dotpm-dm-chip:nth-child(5){animation-delay:.08s}button.dotpm-dm-chip:nth-child(6){animation-delay:.1s}button.dotpm-dm-chip:hover{background:var(--background-modifier-hover);color:var(--text-normal);box-shadow:none;}button.dotpm-dm-chip:active{transform:scale(.95);}button.dotpm-dm-chip.dotpm-dm-chip--mono{font-family:var(--font-monospace);}button.dotpm-dm-chip:disabled{opacity:.38;cursor:default;pointer-events:none;}.dotpm-dm-bottom{display:flex;align-items:center;gap:8px;}.dotpm-dm-preview{flex:1 1 auto;min-width:0;font-family:var(--font-monospace);font-size:11.5px;line-height:1.4;color:var(--text-muted);background:var(--background-secondary);border-radius:7px;padding:5px 9px;white-space:nowrap;overflow-x:auto;overflow-y:hidden;}.dotpm-dm-preview.is-flash{animation:dotpm-flash .45s ease-out;}.dotpm-dm-footer{display:flex;justify-content:flex-end;align-items:center;gap:6px;flex:0 0 auto;}button.dotpm-dm-primary{background:var(--interactive-accent);color:var(--text-on-accent);border:none;border-radius:7px;padding:5px 18px;font-size:11.5px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px color-mix(in srgb,var(--interactive-accent) 30%,transparent);transition:transform .12s ease,box-shadow .18s ease;}button.dotpm-dm-primary:hover{background:var(--interactive-accent-hover);color:var(--text-on-accent);transform:translateY(-1px);box-shadow:0 6px 18px color-mix(in srgb,var(--interactive-accent) 34%,transparent);}button.dotpm-dm-primary:active{transform:scale(.97);}button.dotpm-dm-ghost{background:transparent;border:none;color:var(--text-muted);font-size:11.5px;cursor:pointer;box-shadow:none;padding:5px 10px;border-radius:7px;}button.dotpm-dm-ghost:hover{color:var(--text-normal);background:var(--background-modifier-hover);box-shadow:none;}@keyframes dotpm-in{0%{opacity:0;transform:translateY(8px) scale(.96)}60%{opacity:1;transform:translateY(-1px) scale(1.004)}100%{opacity:1;transform:none}}@keyframes dotpm-rise{0%{opacity:0;transform:translateY(5px)}100%{opacity:1;transform:none}}@keyframes dotpm-daypop{0%{transform:scale(.82)}55%{transform:scale(1.08)}100%{transform:scale(1)}}@keyframes dotpm-flash{0%{background:color-mix(in srgb,var(--interactive-accent) 20%,var(--background-secondary))}100%{background:var(--background-secondary)}}@media (prefers-reduced-motion:reduce){.dotpm-dm-pop,button.dotpm-dm-chip,button.dotpm-dm-day,.dotpm-dm-preview{animation:none!important;transition:none!important;}}";
-    const ensureStyles = () => {
-        let st = document.getElementById("dotpm-dm-style");
-        if (!st) { st = document.createElement("style"); st.id = "dotpm-dm-style"; document.head.appendChild(st); }
-        st.textContent = CSS;
-    };
-
-    const pad = (n) => String(n).padStart(2, "0");
-    const snapDate = (d, step) => {
-        const o = new Date(d.getTime());
-        o.setSeconds(0, 0);
-        if (!step) return o;
-        const t = o.getHours() * 60 + o.getMinutes();
-        o.setHours(0, 0, 0, 0);
-        o.setMinutes(Math.round(t / step) * step);
-        return o;
-    };
-    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const dstr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const sameDay = (x, y) => x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
-    const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-    // ── 使用习惯记忆（带时间 / 步长）
-    const PREF_KEY = "dotpm-date-ui-prefs";
-    const loadPrefs = () => {
-        try {
-            const v = app.loadLocalStorage ? app.loadLocalStorage(PREF_KEY) : window.localStorage.getItem(PREF_KEY);
-            if (!v) return {};
-            return typeof v === "string" ? JSON.parse(v) : v;
-        } catch (e) { return {}; }
-    };
-    const savePrefs = (patch) => {
-        try {
-            const next = Object.assign({}, loadPrefs(), patch);
-            if (app.saveLocalStorage) app.saveLocalStorage(PREF_KEY, next);
-            else window.localStorage.setItem(PREF_KEY, JSON.stringify(next));
-        } catch (e) {}
-    };
-
-    const taskModal = () => {
-        const all = [...document.querySelectorAll(".pm-modal--task, .pm-task-detail:not([hidden])")].filter((m) => m.isConnected);
-        const visible = all.filter((m) => m.offsetParent !== null);
-        const list = visible.length ? visible : all;
-        return list.length ? list[list.length - 1] : null;
-    };
-    const descBox = () => {
-        const ae = document.activeElement;
-        if (ae && ae.tagName === "TEXTAREA" && ae.classList.contains("pm-modal-description")) return ae;
-        const m = taskModal();
-        return m ? m.querySelector("textarea.pm-modal-description") : null;
-    };
-    const popover = () => document.querySelector(".dotpm-dm-pop");
-
-    // 让描述框保持可见、聚焦（dotpm 会在失焦后切回预览态）
-    const ensureEditing = (root) => {
-        const scope = root || taskModal();
-        const ta = (scope && scope.querySelector("textarea.pm-modal-description")) || descBox();
-        if (!ta) return null;
-        const host = ta.parentElement;
-        const prev = host && host.querySelector(".pm-modal-desc-preview");
-        if (ta.classList.contains("pm-hidden")) {
-            if (prev) prev.classList.add("pm-hidden");
-            ta.classList.remove("pm-hidden");
-        }
-        try { ta.focus({ preventScroll: true }); } catch (e) {}
-        return ta;
-    };
-
-    let caret = null;
-    const onSelectionChange = () => {
-        const el = document.activeElement;
-        if (el && el.tagName === "TEXTAREA" && el.classList.contains("pm-modal-description")) {
-            caret = { start: el.selectionStart ?? 0, end: el.selectionEnd ?? 0 };
-        }
-    };
-    document.addEventListener("selectionchange", onSelectionChange);
-
-    const DATE_TOKEN = /[*_`]?@?\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?(?:[–~—-](?:\d{4}-\d{2}-\d{2})?(?:[ T]?\d{2}:\d{2})?)?[*_`]?/g;
-    const dateSelection = (value, start, valueOnly = false) => {
-        const dates = value.match(/\d{4}-\d{2}-\d{2}/g) || [];
-        const times = value.match(/\d{2}:\d{2}/g) || [];
-        if (!dates.length) return null;
-        const startValue = dates[0] + (times[0] ? " " + times[0] : "");
-        if (!valueOnly && value.startsWith("~")) {
-            return { start, end: start + value.length, hasTime: times.length > 0, startValue: "", endValue: startValue, deadlineOnly: true };
-        }
-        let endValue = "";
-        if (dates.length > 1) endValue = dates[1] + (times[1] ? " " + times[1] : "");
-        else if (times.length > 1) endValue = dates[0] + " " + times[1];
-        return { start, end: start + value.length, hasTime: times.length > 0, startValue, endValue, valueOnly };
-    };
-
-    const detectAtCaret = (text, pos) => {
-        const includesCaret = match => match.index <= pos && pos <= match.index + match[0].length;
-        const marker = [...text.matchAll(TIME_MARKER)].find(includesCaret);
-        if (marker) {
-            const dateStart = marker.index + marker[0].indexOf(marker[2], marker[0].indexOf("@"));
-            if (marker[1] === "计划") {
-                return { ...dateSelection(marker[2], dateStart), start: marker.index, end: marker.index + marker[0].length };
-            }
-            const resumeStart = marker[3] ? marker.index + marker[0].indexOf(marker[3], marker[0].lastIndexOf("@")) : 0;
-            if (marker[3] && pos >= marker.index + marker[0].lastIndexOf("@")) return dateSelection(marker[3], resumeStart, true);
-            return dateSelection(marker[2], dateStart, true);
-        }
-        const legacy = [...text.matchAll(InlineTaskState.STATE_SPAN)].find(includesCaret);
-        if (legacy) {
-            const bodyStart = legacy.index + legacy[0].indexOf(">") + 1;
-            const body = legacy[0].slice(bodyStart - legacy.index);
-            const date = /\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?/.exec(body);
-            if (date) return dateSelection(date[0], bodyStart + date.index, true);
-        }
-        const date = [...text.matchAll(DATE_TOKEN)].find(includesCaret);
-        return date ? dateSelection(date[0], date.index) : null;
-    };
-
-
+const { normalizePickerInput, parsePickerInput } = createPickerParser();
+function createPickerParser() {
     const normalizePickerInput = (source) => {
         const chineseNumber = word => {
             const digit = character => ({ 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 })[character];
@@ -3832,6 +3699,144 @@ async function installDatePicker({ plugin, app, obsidian }) {
         }
         return { start: first.date, end: last?.date || null, withTime: first.hasTime, deadline, duration };
     };
+
+    return { normalizePickerInput, parsePickerInput };
+}
+
+module.exports = { normalizePickerInput, parsePickerInput, EditingEnhancements, editingDefinitions, checklistWorkTime, changeReminderChecklistState };
+
+// Existing date picker, bundled with plugin-owned startup and cleanup.
+// QuickAdd User Script（Run on startup）
+// 在光标处插入日期，或右键已有日期原位修改。
+async function installDatePicker({ plugin, app, obsidian }) {
+    const { Notice } = obsidian;
+    let disposed = false;
+    let currentPopover = null;
+    window.__dotpmDateUIDispose?.();
+
+    window.__dotpmDateUI_observer?.disconnect();
+    delete window.__dotpmDateUI_observer;
+    if (window.__dotpmDateUI_keydown) document.removeEventListener("keydown", window.__dotpmDateUI_keydown, true);
+    document.querySelectorAll('button[aria-label="插入日期时间"]').forEach((b) => b.remove());
+    document.querySelectorAll(".pm-modal-desc-section").forEach((s) => delete s.dataset.dotpmDateBtn);
+    window.__dotpmDateUI = "v93";
+
+    const CSS = ".dotpm-dm-pop{position:absolute;z-index:calc(var(--layer-modal,50) + 100);background:var(--background-primary);border:1px solid var(--background-modifier-border);border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.16),0 2px 8px rgba(0,0,0,.05);padding:9px 11px;box-sizing:border-box;font-size:12px;display:flex;flex-direction:column;gap:7px;animation:dotpm-in .2s cubic-bezier(.2,.9,.3,1.2) both;transform-origin:100% 100%;}.dotpm-dm-body{display:flex;gap:12px;align-items:flex-start;}.dotpm-dm-cal{user-select:none;width:246px;display:flex;flex-direction:column;gap:3px;}.dotpm-dm-head{display:flex;align-items:center;gap:3px;}.dotpm-dm-month{flex:1;text-align:center;font-size:12.5px;font-weight:600;color:var(--text-normal);letter-spacing:.2px;}button.dotpm-dm-nav{height:22px;width:22px;min-width:22px;padding:0;border:none;background:transparent;color:var(--text-muted);border-radius:6px;cursor:pointer;box-shadow:none;display:flex;align-items:center;justify-content:center;transition:background .12s,color .12s;}button.dotpm-dm-nav:hover{background:var(--background-modifier-hover);color:var(--text-normal);box-shadow:none;}button.dotpm-dm-nav svg{width:15px;height:15px;}.dotpm-dm-week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;color:var(--text-muted);font-size:10.5px;margin-top:2px;font-weight:500;}.dotpm-dm-grid{user-select:none;display:grid;grid-template-columns:repeat(7,1fr);gap:2px;}button.dotpm-dm-day{height:26px;padding:0;border:none;background:transparent;border-radius:7px;font-size:11.5px;color:var(--text-normal);cursor:pointer;box-shadow:none;transition:background .12s,color .12s,transform .06s;font-variant-numeric:tabular-nums;}button.dotpm-dm-day:hover{background:var(--background-modifier-hover);box-shadow:none;transform:scale(1.06);}button.dotpm-dm-day:active{transform:scale(.94);}button.dotpm-dm-day.is-outside{color:var(--text-faint);opacity:.42;}button.dotpm-dm-day.is-today{box-shadow:inset 0 0 0 1px var(--background-modifier-border);}button.dotpm-dm-day.is-selected{background:var(--interactive-accent);color:var(--text-on-accent);font-weight:600;box-shadow:0 2px 8px color-mix(in srgb,var(--interactive-accent) 32%,transparent);animation:dotpm-daypop .24s cubic-bezier(.2,.9,.3,1.4) both;}button.dotpm-dm-day.is-start{box-shadow:inset 0 0 0 1.5px var(--interactive-accent);color:var(--interactive-accent);font-weight:600;background:transparent;animation:dotpm-daypop .24s cubic-bezier(.2,.9,.3,1.4) both;}button.dotpm-dm-day.is-end{background:var(--interactive-accent);color:var(--text-on-accent);font-weight:600;box-shadow:0 2px 8px color-mix(in srgb,var(--interactive-accent) 32%,transparent);animation:dotpm-daypop .24s cubic-bezier(.2,.9,.3,1.4) both;}button.dotpm-dm-day.is-range{background:color-mix(in srgb,var(--interactive-accent) 12%,transparent);color:var(--text-normal);border-radius:0;}button.dotpm-dm-day.is-range:hover{background:color-mix(in srgb,var(--interactive-accent) 20%,transparent);}.dotpm-dm-side{width:252px;display:flex;flex-direction:column;justify-content:space-between;align-self:stretch;}.dotpm-dm-group{display:flex;flex-direction:column;gap:6px;}.dotpm-dm-seg{position:relative;display:flex;gap:2px;background:var(--background-secondary);border-radius:8px;padding:2px;}.dotpm-dm-seg-thumb{position:absolute;top:2px;left:2px;width:calc(50% - 1px);height:24px;border-radius:6px;background:var(--interactive-accent);box-shadow:0 1px 5px color-mix(in srgb,var(--interactive-accent) 42%,transparent);transition:transform .26s cubic-bezier(.2,.9,.3,1.25),background .2s;}.dotpm-dm-seg-thumb.is-pending{background:color-mix(in srgb,var(--interactive-accent) 15%,transparent);box-shadow:none;}button.dotpm-dm-seg-btn{position:relative;z-index:1;flex:1 1 0;height:24px;border:none;background:transparent;color:var(--text-muted);border-radius:6px;font-size:11px;font-weight:500;cursor:pointer;box-shadow:none;transition:color .2s,transform .12s,background .18s cubic-bezier(.2,.9,.3,1.2);display:flex;align-items:center;justify-content:center;}button.dotpm-dm-seg-btn:hover{color:var(--text-normal);box-shadow:none;}button.dotpm-dm-seg-btn:active{transform:scale(.97);}button.dotpm-dm-seg-btn.is-on{background:transparent;color:var(--text-on-accent);box-shadow:none;}button.dotpm-dm-seg-btn.is-pending{color:var(--interactive-accent);}.dotpm-dm-timerow{display:flex;align-items:center;gap:6px;}.dotpm-dm-check{display:flex;align-items:center;gap:4px;color:var(--text-muted);font-size:11px;white-space:nowrap;cursor:pointer;height:24px;}.dotpm-dm-timerow input[data-role=time]{flex:1 1 auto;min-width:0;border:none;background:var(--background-secondary);border-radius:6px;padding:0 6px;height:24px;font-family:inherit;font-size:11px;font-variant-numeric:tabular-nums;color:var(--text-normal);box-shadow:none;}.dotpm-dm-timerow select{flex:0 0 58px;height:24px;border:none;background:var(--background-secondary);border-radius:6px;padding:0 4px;font-family:inherit;font-size:11px;color:var(--text-muted);box-shadow:none;cursor:pointer;font-variant-numeric:tabular-nums;}.dotpm-dm-timerow select:disabled{opacity:.38;cursor:default;}.dotpm-dm-snap{display:flex;align-items:stretch;background:var(--background-secondary);border-radius:6px;overflow:hidden;height:24px;}button.dotpm-dm-snap-main{flex:1 1 auto;border:none;background:transparent;color:var(--text-muted);font-size:10.5px;font-weight:500;cursor:pointer;padding:0 4px;box-shadow:none;transition:background .12s,color .12s;}button.dotpm-dm-snap-main:hover{color:var(--text-normal);background:var(--background-modifier-hover);box-shadow:none;}button.dotpm-dm-snap-step{flex:0 0 auto;border:none;border-left:1px solid var(--background-modifier-border);background:transparent;color:var(--text-faint);font-size:10px;cursor:pointer;padding:0 5px;box-shadow:none;font-family:inherit;font-variant-numeric:tabular-nums;}button.dotpm-dm-snap-step:hover{color:var(--text-normal);background:var(--background-modifier-hover);box-shadow:none;}.dotpm-dm-snap button:disabled{opacity:.38;pointer-events:none;}.dotpm-dm-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;}.dotpm-dm-chips--4{grid-template-columns:repeat(4,1fr);}.dotpm-dm-timesteps{grid-template-columns:repeat(4,1fr);}button.dotpm-dm-chip{height:24px;box-shadow:none;border:none;background:var(--background-secondary);color:var(--text-muted);border-radius:6px;padding:0 2px;font-size:10.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s,transform .06s;animation:dotpm-rise .22s cubic-bezier(.2,.9,.3,1.2) both;}button.dotpm-dm-chip:nth-child(2){animation-delay:.02s}button.dotpm-dm-chip:nth-child(3){animation-delay:.04s}button.dotpm-dm-chip:nth-child(4){animation-delay:.06s}button.dotpm-dm-chip:nth-child(5){animation-delay:.08s}button.dotpm-dm-chip:nth-child(6){animation-delay:.1s}button.dotpm-dm-chip:hover{background:var(--background-modifier-hover);color:var(--text-normal);box-shadow:none;}button.dotpm-dm-chip:active{transform:scale(.95);}button.dotpm-dm-chip.dotpm-dm-chip--mono{font-family:var(--font-monospace);}button.dotpm-dm-chip:disabled{opacity:.38;cursor:default;pointer-events:none;}.dotpm-dm-bottom{display:flex;align-items:center;gap:8px;}.dotpm-dm-preview{flex:1 1 auto;min-width:0;font-family:var(--font-monospace);font-size:11.5px;line-height:1.4;color:var(--text-muted);background:var(--background-secondary);border-radius:7px;padding:5px 9px;white-space:nowrap;overflow-x:auto;overflow-y:hidden;}.dotpm-dm-preview.is-flash{animation:dotpm-flash .45s ease-out;}.dotpm-dm-footer{display:flex;justify-content:flex-end;align-items:center;gap:6px;flex:0 0 auto;}button.dotpm-dm-primary{background:var(--interactive-accent);color:var(--text-on-accent);border:none;border-radius:7px;padding:5px 18px;font-size:11.5px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px color-mix(in srgb,var(--interactive-accent) 30%,transparent);transition:transform .12s ease,box-shadow .18s ease;}button.dotpm-dm-primary:hover{background:var(--interactive-accent-hover);color:var(--text-on-accent);transform:translateY(-1px);box-shadow:0 6px 18px color-mix(in srgb,var(--interactive-accent) 34%,transparent);}button.dotpm-dm-primary:active{transform:scale(.97);}button.dotpm-dm-ghost{background:transparent;border:none;color:var(--text-muted);font-size:11.5px;cursor:pointer;box-shadow:none;padding:5px 10px;border-radius:7px;}button.dotpm-dm-ghost:hover{color:var(--text-normal);background:var(--background-modifier-hover);box-shadow:none;}@keyframes dotpm-in{0%{opacity:0;transform:translateY(8px) scale(.96)}60%{opacity:1;transform:translateY(-1px) scale(1.004)}100%{opacity:1;transform:none}}@keyframes dotpm-rise{0%{opacity:0;transform:translateY(5px)}100%{opacity:1;transform:none}}@keyframes dotpm-daypop{0%{transform:scale(.82)}55%{transform:scale(1.08)}100%{transform:scale(1)}}@keyframes dotpm-flash{0%{background:color-mix(in srgb,var(--interactive-accent) 20%,var(--background-secondary))}100%{background:var(--background-secondary)}}@media (prefers-reduced-motion:reduce){.dotpm-dm-pop,button.dotpm-dm-chip,button.dotpm-dm-day,.dotpm-dm-preview{animation:none!important;transition:none!important;}}";
+    const ensureStyles = () => {
+        let st = document.getElementById("dotpm-dm-style");
+        if (!st) { st = document.createElement("style"); st.id = "dotpm-dm-style"; document.head.appendChild(st); }
+        st.textContent = CSS;
+    };
+
+    const pad = (n) => String(n).padStart(2, "0");
+    const snapDate = (d, step) => {
+        const o = new Date(d.getTime());
+        o.setSeconds(0, 0);
+        if (!step) return o;
+        const t = o.getHours() * 60 + o.getMinutes();
+        o.setHours(0, 0, 0, 0);
+        o.setMinutes(Math.round(t / step) * step);
+        return o;
+    };
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const dstr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const sameDay = (x, y) => x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
+    const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+    // ── 使用习惯记忆（带时间 / 步长）
+    const PREF_KEY = "dotpm-date-ui-prefs";
+    const loadPrefs = () => {
+        try {
+            const v = app.loadLocalStorage ? app.loadLocalStorage(PREF_KEY) : window.localStorage.getItem(PREF_KEY);
+            if (!v) return {};
+            return typeof v === "string" ? JSON.parse(v) : v;
+        } catch (e) { return {}; }
+    };
+    const savePrefs = (patch) => {
+        try {
+            const next = Object.assign({}, loadPrefs(), patch);
+            if (app.saveLocalStorage) app.saveLocalStorage(PREF_KEY, next);
+            else window.localStorage.setItem(PREF_KEY, JSON.stringify(next));
+        } catch (e) {}
+    };
+
+    const taskModal = () => {
+        const all = [...document.querySelectorAll(".pm-modal--task, .pm-task-detail:not([hidden])")].filter((m) => m.isConnected);
+        const visible = all.filter((m) => m.offsetParent !== null);
+        const list = visible.length ? visible : all;
+        return list.length ? list[list.length - 1] : null;
+    };
+    const descBox = () => {
+        const ae = document.activeElement;
+        if (ae && ae.tagName === "TEXTAREA" && ae.classList.contains("pm-modal-description")) return ae;
+        const m = taskModal();
+        return m ? m.querySelector("textarea.pm-modal-description") : null;
+    };
+    const popover = () => document.querySelector(".dotpm-dm-pop");
+
+    // 让描述框保持可见、聚焦（dotpm 会在失焦后切回预览态）
+    const ensureEditing = (root) => {
+        const scope = root || taskModal();
+        const ta = (scope && scope.querySelector("textarea.pm-modal-description")) || descBox();
+        if (!ta) return null;
+        const host = ta.parentElement;
+        const prev = host && host.querySelector(".pm-modal-desc-preview");
+        if (ta.classList.contains("pm-hidden")) {
+            if (prev) prev.classList.add("pm-hidden");
+            ta.classList.remove("pm-hidden");
+        }
+        try { ta.focus({ preventScroll: true }); } catch (e) {}
+        return ta;
+    };
+
+    let caret = null;
+    const onSelectionChange = () => {
+        const el = document.activeElement;
+        if (el && el.tagName === "TEXTAREA" && el.classList.contains("pm-modal-description")) {
+            caret = { start: el.selectionStart ?? 0, end: el.selectionEnd ?? 0 };
+        }
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+
+    const DATE_TOKEN = /[*_`]?@?\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?(?:[–~—-](?:\d{4}-\d{2}-\d{2})?(?:[ T]?\d{2}:\d{2})?)?[*_`]?/g;
+    const dateSelection = (value, start, valueOnly = false) => {
+        const dates = value.match(/\d{4}-\d{2}-\d{2}/g) || [];
+        const times = value.match(/\d{2}:\d{2}/g) || [];
+        if (!dates.length) return null;
+        const startValue = dates[0] + (times[0] ? " " + times[0] : "");
+        if (!valueOnly && value.startsWith("~")) {
+            return { start, end: start + value.length, hasTime: times.length > 0, startValue: "", endValue: startValue, deadlineOnly: true };
+        }
+        let endValue = "";
+        if (dates.length > 1) endValue = dates[1] + (times[1] ? " " + times[1] : "");
+        else if (times.length > 1) endValue = dates[0] + " " + times[1];
+        return { start, end: start + value.length, hasTime: times.length > 0, startValue, endValue, valueOnly };
+    };
+
+    const detectAtCaret = (text, pos) => {
+        const includesCaret = match => match.index <= pos && pos <= match.index + match[0].length;
+        const marker = [...text.matchAll(TIME_MARKER)].find(includesCaret);
+        if (marker) {
+            const dateStart = marker.index + marker[0].indexOf(marker[2], marker[0].indexOf("@"));
+            if (marker[1] === "计划") {
+                return { ...dateSelection(marker[2], dateStart), start: marker.index, end: marker.index + marker[0].length };
+            }
+            const resumeStart = marker[3] ? marker.index + marker[0].indexOf(marker[3], marker[0].lastIndexOf("@")) : 0;
+            if (marker[3] && pos >= marker.index + marker[0].lastIndexOf("@")) return dateSelection(marker[3], resumeStart, true);
+            return dateSelection(marker[2], dateStart, true);
+        }
+        const legacy = [...text.matchAll(InlineTaskState.STATE_SPAN)].find(includesCaret);
+        if (legacy) {
+            const bodyStart = legacy.index + legacy[0].indexOf(">") + 1;
+            const body = legacy[0].slice(bodyStart - legacy.index);
+            const date = /\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?/.exec(body);
+            if (date) return dateSelection(date[0], bodyStart + date.index, true);
+        }
+        const date = [...text.matchAll(DATE_TOKEN)].find(includesCaret);
+        return date ? dateSelection(date[0], date.index) : null;
+    };
+
 
     const describePickerDate = (start, end, withTime, year) => {
         const day = date => (date.getFullYear() === year ? "" : date.getFullYear() + "年") +

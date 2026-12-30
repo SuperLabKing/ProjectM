@@ -1,5 +1,5 @@
 import { Temporal } from '@dotpm/core'
-import { reminderTime, type AgendaDate } from '../views/agendaEntries'
+import { reminderTime, type AgendaDate, type AgendaItem } from '../views/agendaEntries'
 
 const MINUTE_MS = 60_000
 export const MAX_INTERVAL_REMINDER_LEAD = 120
@@ -36,4 +36,27 @@ export function shouldSendReminder(
   const minutes = Number.isFinite(lead) ? Math.min(MAX_INTERVAL_REMINDER_LEAD, Math.max(0, Math.round(lead))) : 10
   const elapsed = now - (slot.at - minutes * MINUTE_MS)
   return elapsed >= 0 && (catchUpMinutes === null || elapsed < catchUpMinutes * MINUTE_MS)
+}
+
+export function isReminderEligible(slot: ReminderSlot, tone: AgendaItem['statusTone']): boolean {
+  if (tone === 'held') return false
+  if (slot.phase === 'point') return true
+  return slot.phase === (tone === 'active' ? 'end' : 'start')
+}
+
+export function shiftedReminderPlan(item: AgendaItem, phase: ReminderSlot['phase'], minutes: number, now = Date.now(), zone = Temporal.Now.timeZoneId()) {
+  const endOnly = phase === 'end'
+  const anchor = endOnly ? item.due : reminderTime(item.start, item.due)
+  // A late response moves the whole range from the click minute, preserving its duration.
+  if (anchor?.time) {
+    const current = Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(zone).toPlainDateTime()
+    const planned = Temporal.PlainDateTime.from(anchor.day + 'T' + anchor.time)
+    minutes += Math.max(0, Math.floor(planned.until(current, { largestUnit: 'minute' }).minutes))
+  }
+  const shift = (date?: AgendaDate): AgendaDate | undefined => {
+    if (!date?.time) return date
+    const next = Temporal.PlainDateTime.from(date.day + 'T' + date.time).add({ minutes })
+    return { day: next.toPlainDate().toString(), time: next.toPlainTime().toString({ smallestUnit: 'minute' }) }
+  }
+  return { start: endOnly ? item.start : shift(item.start), due: shift(item.due) }
 }
